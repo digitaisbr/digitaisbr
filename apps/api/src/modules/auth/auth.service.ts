@@ -11,6 +11,7 @@ import { NivelPlano, Role, Usuario } from '@prisma/client';
 import { hash as hashSenha, hashSync as hashSenhaSync, verify as conferirSenha } from '@node-rs/bcrypt';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { NichosService } from '../nichos/nichos.service';
 import { AlterarSenhaDto } from './dto/alterar-senha.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegistrarDto } from './dto/registrar.dto';
@@ -42,6 +43,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly nichos: NichosService,
   ) {}
 
   /** Gate de acesso herdado da plataforma original (tela `/acesso`). */
@@ -108,7 +110,7 @@ export class AuthService {
             nome: dto.nome,
             handle: dto.handle,
             email,
-            nicho: dto.nicho,
+            ...(await this.nichos.resolver({ nicho: dto.nicho })),
             assinaturas: { create: { planoId: plano.id, valor: plano.preco } },
             loja: {
               create: {

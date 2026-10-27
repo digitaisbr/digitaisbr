@@ -4,6 +4,7 @@ import { mensagemDeErro } from '@/api/cliente';
 import { moeda } from '@/api/formato';
 import { useAcao, useApi } from '@/api/hooks';
 import { CampoMascarado } from '@/componentes/CampoMascarado';
+import { CampoNicho, nichoParaApi, type ValorNicho } from '@/componentes/CampoNicho';
 import { CamposEndereco } from '@/componentes/CamposEndereco';
 import { Pagina } from '@/componentes/Pagina';
 import type { NivelPlano, Plano, StatusAssociado } from '@/api/tipos';
@@ -15,7 +16,7 @@ interface Formulario {
   plano: NivelPlano;
   cpfCnpj?: string;
   telefone?: string;
-  nicho?: string;
+  nicho?: ValorNicho;
   seguidores?: number;
   engajamento?: number;
   cep?: string;
@@ -33,7 +34,7 @@ export function AssociadoNovo() {
   const { message, modal } = App.useApp();
   const [form] = Form.useForm<Formulario>();
 
-  const criar = useAcao<Formulario, { id: string; senhaInicial?: string }>(
+  const criar = useAcao<Record<string, unknown>, { id: string; senhaInicial?: string }>(
     'post',
     '/associados',
     [['associados'], ['dashboard']],
@@ -41,7 +42,8 @@ export function AssociadoNovo() {
 
   async function salvar(valores: Formulario) {
     try {
-      const r = await criar.mutateAsync(valores);
+      const { nicho, ...resto } = valores;
+      const r = await criar.mutateAsync({ ...resto, ...nichoParaApi(nicho) });
       if (r.senhaInicial) {
         modal.success({
           title: 'Associado criado',
@@ -191,7 +193,7 @@ export function AssociadoNovo() {
                 </Col>
                 <Col xs={24} md={12}>
                   <Form.Item name="nicho" label="Nicho">
-                    <Input placeholder="Lifestyle, Games, Moda…" />
+                    <CampoNicho />
                   </Form.Item>
                 </Col>
               </Row>

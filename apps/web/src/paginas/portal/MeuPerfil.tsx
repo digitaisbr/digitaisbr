@@ -6,6 +6,7 @@ import { useAcao, useApi } from '@/api/hooks';
 import { compacto, corDeStatus, percentual, rotulo } from '@/api/formato';
 import { Estado } from '@/componentes/Estado';
 import { CamposEndereco } from '@/componentes/CamposEndereco';
+import { CampoNicho, nichoDoRegistro, nichoParaApi, type ValorNicho } from '@/componentes/CampoNicho';
 import { Pagina } from '@/componentes/Pagina';
 import type { NivelPlano } from '@/api/tipos';
 
@@ -15,6 +16,7 @@ interface Perfil {
   handle: string;
   email: string;
   telefone: string | null;
+  nichoId: string | null;
   nicho: string | null;
   bio: string | null;
   cep: string | null;
@@ -36,7 +38,7 @@ interface Perfil {
 interface Formulario {
   nome: string;
   bio?: string;
-  nicho?: string;
+  nicho?: ValorNicho;
   telefone?: string;
   cep?: string;
   logradouro?: string;
@@ -54,7 +56,7 @@ export function MeuPerfil() {
   const [form] = Form.useForm<Formulario>();
   const consulta = useApi<Perfil>(['portal', 'perfil'], '/portal/perfil');
 
-  const salvar = useAcao<Formulario, unknown>('patch', '/portal/perfil', [
+  const salvar = useAcao<Record<string, unknown>, unknown>('patch', '/portal/perfil', [
     ['portal', 'perfil'],
     ['portal', 'painel'],
   ]);
@@ -67,7 +69,7 @@ export function MeuPerfil() {
     form.setFieldsValue({
       nome: p.nome,
       bio: p.bio ?? undefined,
-      nicho: p.nicho ?? undefined,
+      nicho: nichoDoRegistro(p),
       telefone: p.telefone ?? undefined,
       cep: p.cep ?? undefined,
       logradouro: p.logradouro ?? undefined,
@@ -83,7 +85,8 @@ export function MeuPerfil() {
 
   async function enviar(v: Formulario) {
     try {
-      await salvar.mutateAsync(v);
+      const { nicho, ...resto } = v;
+      await salvar.mutateAsync({ ...resto, ...nichoParaApi(nicho) });
       message.success('Perfil atualizado.');
     } catch (e) {
       message.error(mensagemDeErro(e));
@@ -106,7 +109,7 @@ export function MeuPerfil() {
                     </Col>
                     <Col xs={24} md={10}>
                       <Form.Item name="nicho" label="Nicho">
-                        <Input placeholder="Lifestyle, Games, Moda…" />
+                        <CampoNicho />
                       </Form.Item>
                     </Col>
                     <Col xs={24}>

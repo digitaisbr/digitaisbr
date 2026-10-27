@@ -263,7 +263,7 @@ async function limpar(): Promise<void> {
       "materiais_divulgacao", "conteudos_interacoes", "conteudos", "beneficios_usos",
       "beneficios", "parceiros", "metricas_diarias", "links_afiliado", "comissoes",
       "vendas", "cupons", "loja_produtos", "lojas", "produtos", "categorias_produto",
-      "assinaturas", "redes_sociais_contas", "associados", "planos",
+      "assinaturas", "redes_sociais_contas", "associados", "nichos", "planos",
       "logs_auditoria", "refresh_tokens", "usuarios"
     RESTART IDENTITY CASCADE
   `);
@@ -336,6 +336,18 @@ async function main(): Promise<void> {
   }
   console.log(`   usuários admin         ${agentes.length + 1}`);
 
+  // ---------------------------------------------------------------- nichos
+  // a lista oficial vem antes dos associados, que são classificados por nome
+  const nichoId = new Map<string, string>(); // nome em minúsculas -> id da subcategoria
+  for (const [i, c] of load<{ nome: string; subcategorias: string[] }>('nichos').entries()) {
+    const categoria = await prisma.nicho.create({ data: { nome: c.nome, ordem: i + 1 } });
+    for (const [j, nome] of c.subcategorias.entries()) {
+      const sub = await prisma.nicho.create({ data: { nome, ordem: j + 1, paiId: categoria.id } });
+      nichoId.set(nome.toLowerCase(), sub.id);
+    }
+  }
+  console.log(`   nichos                 ${nichoId.size}`);
+
   // ---------------------------------------------------------------- associados
   const associadosData = load<SeedAssociado>('associados');
   const assocId = new Map<string, string>(); // nome -> id
@@ -356,6 +368,7 @@ async function main(): Promise<void> {
         cpfCnpj: a.cpfCnpj,
         telefone: a.telefone,
         nicho: a.nicho,
+        nichoId: a.nicho ? nichoId.get(a.nicho.toLowerCase()) : undefined,
         seguidores: a.seguidores ?? 0,
         engajamento: dec(a.engajamento),
         cep: a.cep,

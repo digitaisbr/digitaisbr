@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { AuditoriaService, type Autor } from '../../common/auditoria/auditoria.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { NichosService } from '../nichos/nichos.service';
 import { buscaTextual, num, ordenar } from '../../common/utils/query.util';
 import {
   AlterarPlanoDto,
@@ -22,6 +23,7 @@ const RESUMO = {
   nome: true,
   handle: true,
   email: true,
+  nichoId: true,
   nicho: true,
   seguidores: true,
   engajamento: true,
@@ -38,13 +40,14 @@ export class AssociadosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditoria: AuditoriaService,
+    private readonly nichos: NichosService,
   ) {}
 
   async listar(f: FiltrarAssociadosDto): Promise<PaginatedResult<unknown>> {
     const where: Prisma.AssociadoWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.plano ? { plano: { nivel: f.plano } } : {}),
-      ...(f.nicho ? { nicho: { equals: f.nicho, mode: 'insensitive' } } : {}),
+      ...(f.nicho ? NichosService.filtro(f.nicho) : {}),
       ...(f.seguidoresMin ? { seguidores: { gte: f.seguidoresMin } } : {}),
       ...buscaTextual(f.search, ['nome', 'handle', 'email', 'nicho']),
     };
@@ -155,6 +158,7 @@ export class AssociadosService {
     if (!plano) throw new BadRequestException('Plano informado não existe.');
 
     const senhaGerada = dto.senha ?? randomBytes(6).toString('base64url');
+    const nicho = await this.nichos.resolver(dto);
 
     const usuario = await this.prisma.usuario.create({
       data: {
@@ -170,7 +174,8 @@ export class AssociadosService {
             email,
             cpfCnpj: dto.cpfCnpj,
             telefone: dto.telefone,
-            nicho: dto.nicho,
+            nichoId: nicho?.nichoId,
+            nicho: nicho?.nicho,
             bio: dto.bio,
             seguidores: dto.seguidores ?? 0,
             engajamento: dto.engajamento ?? 0,
@@ -216,7 +221,7 @@ export class AssociadosService {
   }
 
   async atualizar(id: string, dto: AtualizarAssociadoDto, autor: Autor = {}) {
-    const { plano, senha, criarLoja, email, uf, ...resto } = dto;
+    const { plano, senha, criarLoja, email, uf, nichoId, nicho, ...resto } = dto;
     void senha;
     void criarLoja;
 
@@ -225,6 +230,12 @@ export class AssociadosService {
       ...(uf ? { uf: uf.toUpperCase() } : {}),
       ...(email ? { email: email.toLowerCase() } : {}),
     };
+
+    const n = await this.nichos.resolver({ nichoId, nicho });
+    if (n) {
+      data.nicho = n.nicho;
+      data.nichoRef = n.nichoId ? { connect: { id: n.nichoId } } : { disconnect: true };
+    }
 
     if (plano) {
       const p = await this.prisma.plano.findUnique({ where: { nivel: plano } });

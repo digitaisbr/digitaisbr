@@ -265,6 +265,11 @@ model Associado {
   email           String          @unique
   cpfCnpj         String?         @unique
   telefone        String?
+  /// Item da lista oficial de nichos (categoria ou subcategoria). Nulo
+  /// quando o associado escolheu "Outro" ou ainda não foi classificado.
+  nichoId         String?
+  /// Rótulo exibido: o nome do item da lista, ou o texto livre de quem
+  /// escolheu "Outro". Texto sem `nichoId` é sugestão à espera de curadoria.
   nicho           String?
   bio             String?
   seguidores      Int             @default(0)
@@ -288,6 +293,7 @@ model Associado {
 
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   plano   Plano   @relation(fields: [planoId], references: [id])
+  nichoRef Nicho? @relation(fields: [nichoId], references: [id], onDelete: SetNull)
 
   loja            Loja?
   assinaturas     Assinatura[]
@@ -310,7 +316,25 @@ model Associado {
 
   @@index([status, planoId])
   @@index([nicho])
+  @@index([nichoId])
   @@map("associados")
+}
+
+/// Lista oficial de nichos, em dois níveis: categoria (sem pai) e
+/// subcategoria. Administrada pela associação na tela de Associados.
+model Nicho {
+  id     String  @id @default(uuid())
+  nome   String
+  ordem  Int     @default(0)
+  paiId  String?
+
+  pai           Nicho?      @relation("NichoSubcategorias", fields: [paiId], references: [id], onDelete: Restrict)
+  subcategorias Nicho[]     @relation("NichoSubcategorias")
+  associados    Associado[]
+
+  @@unique([paiId, nome])
+  @@index([paiId, ordem])
+  @@map("nichos")
 }
 
 model RedeSocialConta {

@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { RedeSocial, TipoDesconto } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUrl,
+  IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUrl, IsUUID,
   Length, Matches, Min, MinLength,
 } from 'class-validator';
 
@@ -18,10 +18,15 @@ export class AtualizarPerfilDto {
   @IsString()
   bio?: string;
 
-  @ApiPropertyOptional({ example: 'Lifestyle' })
+  @ApiPropertyOptional({ description: 'Item da lista de nichos (GET /nichos); nulo = "Outro"' })
+  @IsOptional()
+  @IsUUID()
+  nichoId?: string | null;
+
+  @ApiPropertyOptional({ example: 'Lifestyle', description: 'Texto livre, quando o nicho não está na lista' })
   @IsOptional()
   @IsString()
-  nicho?: string;
+  nicho?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

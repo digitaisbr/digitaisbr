@@ -1,0 +1,9 @@
+[
+  { "nome": "Moda e Beleza", "subcategorias": ["Moda", "Beleza"] },
+  { "nome": "Saúde e Bem-estar", "subcategorias": ["Fitness", "Saúde", "Esportes"] },
+  { "nome": "Estilo de Vida", "subcategorias": ["Lifestyle", "Viagens", "Gastronomia", "DIY & Decor", "Fotografia", "Sustentabilidade"] },
+  { "nome": "Família e Pets", "subcategorias": ["Maternidade", "Pets"] },
+  { "nome": "Entretenimento", "subcategorias": ["Humor", "Games", "Música"] },
+  { "nome": "Negócios e Finanças", "subcategorias": ["Finanças", "Empreendedorismo"] },
+  { "nome": "Educação e Tecnologia", "subcategorias": ["Educação", "Tech"] }
+]

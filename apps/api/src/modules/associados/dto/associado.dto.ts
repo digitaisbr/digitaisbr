@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { NivelPlano, RedeSocial, StatusAssociado } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  IsBoolean, IsEmail, IsEnum, IsInt, IsNumber, IsOptional, IsString, Length, Matches,
+  IsBoolean, IsEmail, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches,
   Max, MaxLength, Min, MinLength,
 } from 'class-validator';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
@@ -36,10 +36,15 @@ export class CriarAssociadoDto {
   @IsString()
   telefone?: string;
 
-  @ApiPropertyOptional({ example: 'Lifestyle' })
+  @ApiPropertyOptional({ description: 'Item da lista de nichos (GET /nichos); nulo = "Outro"' })
+  @IsOptional()
+  @IsUUID()
+  nichoId?: string | null;
+
+  @ApiPropertyOptional({ example: 'Lifestyle', description: 'Texto livre, quando o nicho não está na lista' })
   @IsOptional()
   @IsString()
-  nicho?: string;
+  nicho?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -128,7 +133,9 @@ export class FiltrarAssociadosDto extends PaginationDto {
   @IsEnum(NivelPlano)
   plano?: NivelPlano;
 
-  @ApiPropertyOptional({ example: 'Lifestyle' })
+  @ApiPropertyOptional({
+    description: 'Id do nicho (a categoria inclui as subcategorias), `outro` para quem ainda não foi classificado, ou o texto',
+  })
   @IsOptional()
   @IsString()
   nicho?: string;

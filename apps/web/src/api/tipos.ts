@@ -84,6 +84,8 @@ export interface Associado {
   nome: string;
   handle: string;
   email: string;
+  /** Item da lista oficial; nulo com `nicho` preenchido = sugestão ("Outro"). */
+  nichoId: string | null;
   nicho: string | null;
   seguidores: number;
   engajamento: number;
@@ -116,6 +118,31 @@ export interface Produto {
   parceiro?: { id: string; nome: string } | null;
   /** Parceria encerrada: data em que o produto sai da vitrine. */
   disponivelAte?: string | null;
+}
+
+export interface Subcategoria {
+  id: string;
+  nome: string;
+  ordem: number;
+  paiId: string;
+  totalAssociados: number;
+}
+
+/** Categoria da lista oficial de nichos, com as subcategorias. */
+export interface Nicho {
+  id: string;
+  nome: string;
+  ordem: number;
+  paiId: null;
+  totalAssociados: number;
+  totalComSubcategorias: number;
+  subcategorias: Subcategoria[];
+}
+
+/** Texto de "Outro" que ainda não virou item da lista. */
+export interface SugestaoNicho {
+  texto: string;
+  total: number;
 }
 
 export interface Categoria {

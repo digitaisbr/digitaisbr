@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { NivelPlano, Prisma, RedeSocial, StatusComissao, StatusVenda } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { NichosService } from '../nichos/nichos.service';
 import { ORDEM_PLANO } from '../../common/guards/plano.guard';
 import { intervaloDatas, num } from '../../common/utils/query.util';
 import { ComissoesService } from '../comissoes/comissoes.service';
@@ -44,6 +45,7 @@ export class PortalService {
     private readonly prisma: PrismaService,
     private readonly lojas: LojasService,
     private readonly comissoes: ComissoesService,
+    private readonly nichos: NichosService,
   ) {}
 
   // ---------------------------------------------------------------- perfil
@@ -68,8 +70,10 @@ export class PortalService {
     };
   }
 
-  atualizarPerfil(associadoId: string, dto: AtualizarPerfilDto) {
-    return this.prisma.associado.update({ where: { id: associadoId }, data: dto });
+  async atualizarPerfil(associadoId: string, dto: AtualizarPerfilDto) {
+    const { nichoId, nicho, ...resto } = dto;
+    const n = await this.nichos.resolver({ nichoId, nicho });
+    return this.prisma.associado.update({ where: { id: associadoId }, data: { ...resto, ...n } });
   }
 
   /** Uso do plano atual e o que o próximo nível desbloqueia. */

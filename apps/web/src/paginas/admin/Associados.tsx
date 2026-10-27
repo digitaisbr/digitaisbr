@@ -1,25 +1,38 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, Button, Space, Tag, Typography } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined, TagsOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useApi } from '@/api/hooks';
 import { compacto, corDeStatus, moeda, percentual, rotulo } from '@/api/formato';
 import { Cartoes } from '@/componentes/Cartoes';
 import { Pagina } from '@/componentes/Pagina';
+import { PainelNichos } from '@/componentes/PainelNichos';
 import { TabelaRecurso } from '@/componentes/TabelaRecurso';
-import type { Associado } from '@/api/tipos';
+import type { Associado, Nicho } from '@/api/tipos';
 import { marca } from '@/marca';
 
 interface Estatisticas {
   total: number;
   porStatus: Record<string, number>;
   porPlano: { plano: string; total: number; percentual: number }[];
-  porNicho: { nicho: string; total: number }[];
 }
 
 export function Associados() {
   const navegar = useNavigate();
   const stats = useApi<Estatisticas>(['associados', 'estatisticas'], '/associados/estatisticas');
+  const nichos = useApi<Nicho[]>(['nichos'], '/nichos');
+  const [nichosAberto, setNichosAberto] = useState(false);
+
+  // categoria e, recuadas, as subcategorias dela: filtrar pela categoria traz
+  // as subcategorias junto, então as duas precisam ser escolhíveis
+  const opcoesNicho = [
+    ...(nichos.data ?? []).flatMap((c) => [
+      { valor: c.id, rotulo: c.nome },
+      ...c.subcategorias.map((sub) => ({ valor: sub.id, rotulo: `\u00a0\u00a0\u00a0${sub.nome}` })),
+    ]),
+    { valor: 'outro', rotulo: 'Outro (a classificar)' },
+  ];
 
   const colunas: ColumnsType<Associado> = [
     {
@@ -97,9 +110,14 @@ export function Associados() {
       titulo="Associados"
       descricao="Criadores cadastrados na plataforma"
       acoes={
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => navegar('/associados/novo')}>
-          Novo associado
-        </Button>
+        <Space wrap>
+          <Button icon={<TagsOutlined />} onClick={() => setNichosAberto(true)}>
+            Nichos
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navegar('/associados/novo')}>
+            Novo associado
+          </Button>
+        </Space>
       }
     >
       <Cartoes
@@ -141,11 +159,13 @@ export function Associados() {
           {
             campo: 'nicho',
             rotulo: 'Nicho',
-            largura: 180,
-            opcoes: (s?.porNicho ?? []).map((n) => ({ valor: n.nicho, rotulo: n.nicho })),
+            largura: 200,
+            opcoes: opcoesNicho,
           },
         ]}
       />
+
+      <PainelNichos aberto={nichosAberto} aoFechar={() => setNichosAberto(false)} />
     </Pagina>
   );
 }
