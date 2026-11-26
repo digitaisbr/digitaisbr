@@ -64,7 +64,8 @@ export function CampoNicho({ value, onChange }: Props) {
         allowClear
         showSearch
         treeNodeFilterProp="title"
-        treeDefaultExpandAll
+        // recolhida, a lista cabe inteira e o "Outro" aparece sem rolar;
+        // a busca abre as categorias onde encontrou
         listHeight={320}
         onChange={(v?: string) => {
           if (!v) onChange?.(undefined);

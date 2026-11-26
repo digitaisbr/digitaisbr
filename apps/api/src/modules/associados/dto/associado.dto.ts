@@ -6,6 +6,7 @@ import {
   Max, MaxLength, Min, MinLength,
 } from 'class-validator';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
+import { EhCpfOuCnpj, formatarCpfCnpj } from '../../../common/validators/cpf.validator';
 
 export class CriarAssociadoDto {
   @ApiProperty({ example: 'Ana Silva' })
@@ -26,10 +27,10 @@ export class CriarAssociadoDto {
   @IsEnum(NivelPlano)
   plano!: NivelPlano;
 
-  @ApiPropertyOptional({ example: '079.297.885-17' })
-  @IsOptional()
-  @IsString()
-  cpfCnpj?: string;
+  @ApiProperty({ example: '079.297.885-47', description: 'Obrigatório desde a decisão de identificar quem adere pelo CPF' })
+  @Transform(({ value }) => formatarCpfCnpj(value))
+  @EhCpfOuCnpj()
+  cpfCnpj!: string;
 
   @ApiPropertyOptional({ example: '(11) 93263-1666' })
   @IsOptional()

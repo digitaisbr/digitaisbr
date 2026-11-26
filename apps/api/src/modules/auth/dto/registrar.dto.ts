@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { NivelPlano } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import { IsEmail, IsEnum, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { EhCpfOuCnpj, formatarCpfCnpj } from '../../../common/validators/cpf.validator';
 
 export class RegistrarDto {
   @ApiProperty({ example: 'Nova Creator' })
@@ -23,6 +25,11 @@ export class RegistrarDto {
     message: 'O handle deve conter apenas letras minúsculas, números e hífens.',
   })
   handle!: string;
+
+  @ApiProperty({ example: '079.297.885-47', description: 'Identifica a pessoa na adesão' })
+  @Transform(({ value }) => formatarCpfCnpj(value))
+  @EhCpfOuCnpj()
+  cpfCnpj!: string;
 
   @ApiPropertyOptional({ enum: NivelPlano, default: NivelPlano.BASICO })
   @IsOptional()

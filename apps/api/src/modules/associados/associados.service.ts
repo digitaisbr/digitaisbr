@@ -151,6 +151,7 @@ export class AssociadosService {
       this.prisma.usuario.findUnique({ where: { email }, select: { id: true } }),
       this.prisma.associado.findUnique({ where: { handle: dto.handle }, select: { id: true } }),
       this.prisma.plano.findUnique({ where: { nivel: dto.plano } }),
+      this.recusarCpfRepetido(dto.cpfCnpj),
     ]);
 
     if (emailEmUso) throw new ConflictException('Já existe um usuário com este email.');
@@ -224,6 +225,10 @@ export class AssociadosService {
     const { plano, senha, criarLoja, email, uf, nichoId, nicho, ...resto } = dto;
     void senha;
     void criarLoja;
+
+    // o CPF pode ser corrigido, nunca apagado: é o que identifica a pessoa
+    if (resto.cpfCnpj === null) throw new BadRequestException('O CPF/CNPJ não pode ficar em branco.');
+    if (resto.cpfCnpj) await this.recusarCpfRepetido(resto.cpfCnpj, id);
 
     const data: Prisma.AssociadoUpdateInput = {
       ...resto,
@@ -403,5 +408,13 @@ export class AssociadosService {
       })),
       porNicho: porNicho.filter((n) => n.nicho).map((n) => ({ nicho: n.nicho, total: n._count })),
     };
+  }
+
+  private async recusarCpfRepetido(cpfCnpj: string, exceto?: string) {
+    const outro = await this.prisma.associado.findFirst({
+      where: { cpfCnpj, ...(exceto ? { NOT: { id: exceto } } : {}) },
+      select: { nome: true },
+    });
+    if (outro) throw new ConflictException(`Este CPF/CNPJ já está no cadastro de ${outro.nome}.`);
   }
 }

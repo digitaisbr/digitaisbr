@@ -86,12 +86,15 @@ export class AuthService {
   async registrar(dto: RegistrarDto): Promise<TokensResponse> {
     const email = dto.email.toLowerCase();
 
-    const [emailEmUso, handleEmUso] = await Promise.all([
+    const [emailEmUso, handleEmUso, cpfEmUso] = await Promise.all([
       this.prisma.usuario.findUnique({ where: { email }, select: { id: true } }),
       this.prisma.associado.findUnique({ where: { handle: dto.handle }, select: { id: true } }),
+      this.prisma.associado.findUnique({ where: { cpfCnpj: dto.cpfCnpj }, select: { id: true } }),
     ]);
     if (emailEmUso) throw new ConflictException('Este email já está cadastrado.');
     if (handleEmUso) throw new ConflictException('Este handle já está em uso.');
+    // sem dizer de quem é: quem se cadastra sozinho não pode descobrir outros cadastros
+    if (cpfEmUso) throw new ConflictException('Este CPF/CNPJ já está cadastrado.');
 
     const plano = await this.prisma.plano.findUnique({
       where: { nivel: dto.plano ?? NivelPlano.BASICO },
@@ -110,6 +113,7 @@ export class AuthService {
             nome: dto.nome,
             handle: dto.handle,
             email,
+            cpfCnpj: dto.cpfCnpj,
             ...(await this.nichos.resolver({ nicho: dto.nicho })),
             assinaturas: { create: { planoId: plano.id, valor: plano.preco } },
             loja: {

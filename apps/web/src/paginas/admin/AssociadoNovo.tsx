@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { App, Button, Card, Col, Form, Input, InputNumber, Row, Select, Space, Typography } from 'antd';
 import { mensagemDeErro } from '@/api/cliente';
+import { REGRAS_CPF_CNPJ } from '@/api/documento';
 import { moeda } from '@/api/formato';
 import { useAcao, useApi } from '@/api/hooks';
 import { CampoMascarado } from '@/componentes/CampoMascarado';
@@ -14,7 +15,7 @@ interface Formulario {
   email: string;
   handle: string;
   plano: NivelPlano;
-  cpfCnpj?: string;
+  cpfCnpj: string;
   telefone?: string;
   nicho?: ValorNicho;
   seguidores?: number;
@@ -187,7 +188,7 @@ export function AssociadoNovo() {
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
-                  <Form.Item name="cpfCnpj" label="CPF/CNPJ">
+                  <Form.Item name="cpfCnpj" label="CPF/CNPJ" rules={REGRAS_CPF_CNPJ}>
                     <CampoMascarado formato="cpfCnpj" placeholder="000.000.000-00" />
                   </Form.Item>
                 </Col>

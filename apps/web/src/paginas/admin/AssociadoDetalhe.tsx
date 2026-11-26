@@ -1,9 +1,14 @@
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { App, Avatar, Card, Col, Descriptions, Row, Select, Space, Statistic, Tag, Typography } from 'antd';
+import { App, Avatar, Button, Card, Col, Descriptions, Form, Row, Select, Space, Statistic, Tag, Typography } from 'antd';
+import { EditOutlined } from '@ant-design/icons';
 import { useApi, useAcao } from '@/api/hooks';
 import { mensagemDeErro } from '@/api/cliente';
+import { cpfCnpjValido, REGRAS_CPF_CNPJ } from '@/api/documento';
 import { compacto, corDeStatus, data, moeda, percentual, rotulo } from '@/api/formato';
+import { CampoMascarado } from '@/componentes/CampoMascarado';
 import { Estado } from '@/componentes/Estado';
+import { ModalRecurso } from '@/componentes/ModalRecurso';
 import { Pagina } from '@/componentes/Pagina';
 import { corDoPlano, marca } from '@/marca';
 import type { NivelPlano, StatusAssociado } from '@/api/tipos';
@@ -59,6 +64,8 @@ export function AssociadoDetalhe() {
     `/associados/${id}/plano`,
     [['associados'], ['associados', id], ['planos']],
   );
+
+  const [cpfAberto, setCpfAberto] = useState(false);
 
   const a = consulta.data;
 
@@ -173,7 +180,22 @@ export function AssociadoDetalhe() {
                   <Descriptions column={2} size="small" bordered>
                     <Descriptions.Item label="Nome">{a.nome}</Descriptions.Item>
                     <Descriptions.Item label="Email">{a.email}</Descriptions.Item>
-                    <Descriptions.Item label="CPF/CNPJ">{a.cpfCnpj ?? '—'}</Descriptions.Item>
+                    <Descriptions.Item label="CPF/CNPJ">
+                      {/* cadastros anteriores à exigência do CPF ficam pendentes até alguém informar */}
+                      <Space size={4} wrap>
+                        {a.cpfCnpj ?? <Tag color="warning">Pendente</Tag>}
+                        {a.cpfCnpj && !cpfCnpjValido(a.cpfCnpj) && <Tag color="error">Não confere</Tag>}
+                        <Button
+                          size="small"
+                          type="link"
+                          icon={<EditOutlined />}
+                          onClick={() => setCpfAberto(true)}
+                          aria-label="Informar CPF/CNPJ"
+                        >
+                          {a.cpfCnpj ? undefined : 'Informar'}
+                        </Button>
+                      </Space>
+                    </Descriptions.Item>
                     <Descriptions.Item label="Telefone">{a.telefone ?? '—'}</Descriptions.Item>
                     <Descriptions.Item label="Endereço" span={2}>
                       {[
@@ -239,6 +261,20 @@ export function AssociadoDetalhe() {
           </>
         )}
       </Estado>
+
+      <ModalRecurso<Detalhe>
+        aberto={cpfAberto}
+        registro={a}
+        aoFechar={() => setCpfAberto(false)}
+        recurso="CPF/CNPJ"
+        base="/associados"
+        invalidar={[['associados'], ['associados', id]]}
+        paraFormulario={(r) => ({ cpfCnpj: r.cpfCnpj ?? '' })}
+      >
+        <Form.Item name="cpfCnpj" label="CPF/CNPJ" rules={REGRAS_CPF_CNPJ}>
+          <CampoMascarado formato="cpfCnpj" placeholder="000.000.000-00" autoFocus />
+        </Form.Item>
+      </ModalRecurso>
     </Pagina>
   );
 }
