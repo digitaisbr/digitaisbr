@@ -109,9 +109,11 @@ export class PedidosController {
   @ApiBearerAuth()
   @Post('sincronizar')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Consulta nos parceiros todos os pedidos pagos e ainda não entregues' })
-  sincronizarAndamento() {
-    return this.pedidos.sincronizarAndamento();
+  @ApiOperation({
+    summary: 'Consulta nos parceiros os pedidos pagos e ainda não entregues e solta as comissões com carência vencida',
+  })
+  rodada() {
+    return this.pedidos.rodada();
   }
 
   @Roles(Role.ADMIN)

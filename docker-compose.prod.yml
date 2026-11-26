@@ -62,6 +62,12 @@ services:
       # vazio = checkout desligado até o meio de pagamento real ser integrado
       PAGAMENTO_GATEWAY: ${PAGAMENTO_GATEWAY:-}
       SITE_URL: ${SITE_URL:-}
+      ASAAS_API_URL: ${ASAAS_API_URL:-}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:-}
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:-}
+      ASAAS_WALLET_ID: ${ASAAS_WALLET_ID:-}
+      ASAAS_CUSTO_PIX: ${ASAAS_CUSTO_PIX:-1.99}
+      CHAVE_CIFRA: ${CHAVE_CIFRA:-}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-300}
     depends_on:
       db:

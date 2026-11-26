@@ -193,10 +193,13 @@ export function Pedidos() {
 
   function atualizarTodos() {
     void executar(async () => {
-      const { data: r } = await api.post<{ consultados: number; atualizados: number }>('/pedidos/sincronizar');
+      const { data: r } = await api.post<{ consultados: number; atualizados: number; comissoesLiberadas: number }>(
+        '/pedidos/sincronizar',
+      );
       if (r.consultados > r.atualizados) {
         message.warning(`${r.consultados - r.atualizados} pedido(s) sem resposta do parceiro — veja o aviso em cada um.`);
       }
+      if (r.comissoesLiberadas > 0) message.info(`${r.comissoesLiberadas} comissão(ões) saíram da carência e foram liberadas.`);
     }, 'Pedidos em andamento consultados nos parceiros.');
   }
 

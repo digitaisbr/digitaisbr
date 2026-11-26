@@ -28,6 +28,7 @@ interface PedidoPublico {
   entrega: Record<string, string> | null;
   pix: string | null;
   pagamentoSimulado: boolean;
+  meioPagamento: string | null;
   criadoEm: string;
   expiraEm: string | null;
   pagoEm: string | null;
@@ -194,6 +195,12 @@ export function Pedido() {
                       </Button>
                     )}
                   </Space>
+                  {p.meioPagamento === 'asaas' && (
+                    // exigência do Asaas: a marca dele aparece para quem paga
+                    <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0', fontSize: 12 }}>
+                      Pagamento processado por <a href="https://www.asaas.com" target="_blank" rel="noreferrer">Asaas</a>.
+                    </Typography.Paragraph>
+                  )}
                 </Card>
               )}
 

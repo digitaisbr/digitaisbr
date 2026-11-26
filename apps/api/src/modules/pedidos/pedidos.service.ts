@@ -4,13 +4,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  ModeloVenda, MotivoReclamacao, Prisma, StatusComissao, StatusProduto, StatusReclamacao, StatusVenda,
-  TipoNotificacao,
+  ModeloVenda, MotivoReclamacao, Prisma, StatusComissao, StatusContaPagamento, StatusProduto, StatusReclamacao,
+  StatusVenda, TipoNotificacao,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { AuditoriaService, type Autor } from '../../common/auditoria/auditoria.service';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { decifrar } from '../../common/utils/cifra';
 import { num, STATUS_APROVADOS } from '../../common/utils/query.util';
 import { aplicarCupom, proximaRef } from '../vendas/vendas.service';
 import {
@@ -18,7 +19,7 @@ import {
   RegistrarRepasseDto, ResolverReclamacaoDto,
 } from './dto/pedido.dto';
 import { ClienteParceiro, FalhaNoParceiro, type SituacaoNoParceiro } from './cliente-parceiro';
-import { GATEWAY_PAGAMENTO, type GatewayPagamento } from './gateway/gateway-pagamento';
+import { GATEWAY_PAGAMENTO, type Conta, type GatewayPagamento, type Parte } from './gateway/gateway-pagamento';
 
 /** Arrependimento do Código de Defesa do Consumidor, contado da entrega. */
 const DIAS_ARREPENDIMENTO = 7;
@@ -54,11 +55,23 @@ export function vendaLiberada(agora = new Date()): Prisma.VendaWhereInput {
  * O produto vende pelo checkout? Os da associação, sim. Os de parceiro, só
  * se ele aceitou o checkout e tem a API de pedidos ligada: é por ela que fica
  * sabendo do pedido pago — sem ela, ninguém despacharia.
+ *
+ * Com um meio que divide no pagamento (Asaas), a cobrança sai da conta do
+ * fornecedor e a comissão cai na do associado: os dois precisam de conta
+ * aprovada no meio. Sem isso, a vitrine segue vendendo pelo link.
  */
 export function vendePeloCheckout(
-  parceiro: { modeloVenda: ModeloVenda; pedidosUrl: string | null; webhookSecret: string | null } | null,
+  parceiro: {
+    modeloVenda: ModeloVenda;
+    pedidosUrl: string | null;
+    webhookSecret: string | null;
+    contaPagamento?: { status: StatusContaPagamento } | null;
+  } | null,
+  divisao: { divideNoPagamento: boolean; associadoComConta: boolean } = { divideNoPagamento: false, associadoComConta: true },
 ): boolean {
+  if (divisao.divideNoPagamento && !divisao.associadoComConta) return false;
   if (!parceiro) return true;
+  if (divisao.divideNoPagamento && parceiro.contaPagamento?.status !== StatusContaPagamento.APROVADA) return false;
   return parceiro.modeloVenda === ModeloVenda.CHECKOUT && Boolean(parceiro.pedidosUrl && parceiro.webhookSecret);
 }
 
@@ -95,6 +108,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PedidosService.name);
   private sincronia?: NodeJS.Timeout;
   private readonly siteUrl: string;
+  private readonly chaveCifra: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -105,14 +119,19 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     this.siteUrl = (config.get<string>('SITE_URL') ?? config.get<string>('CORS_ORIGINS')?.split(',')[0] ?? '')
       .trim()
       .replace(/\/+$/, '');
+    this.chaveCifra = config.get<string>('CHAVE_CIFRA') ?? '';
   }
 
   // Sem isto, um pedido entregue que ninguém abrisse nunca começaria a
   // carência e o dinheiro ficaria preso. A consulta é por pedido em
   // andamento e para ao primeiro erro de cada um, sem insistir.
+  // Pela mesma razão, a comissão retida no meio de pagamento é solta na
+  // mesma rodada: o Asaas não avisa o fim da carência, quem a conta é a plataforma.
   onModuleInit() {
     if (!this.gateway) return;
-    this.sincronia = setInterval(() => void this.sincronizarAndamento(), INTERVALO_SINCRONIA_MS);
+    this.sincronia = setInterval(() => {
+      void this.rodada().catch((e) => this.logger.error(`Rodada de pedidos falhou: ${(e as Error).message}`));
+    }, INTERVALO_SINCRONIA_MS);
     this.sincronia.unref();
   }
 
@@ -147,6 +166,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     if (!vendePeloCheckout(parceiro)) {
       throw new ConflictException('Este produto é vendido no site do parceiro.');
     }
+    const contas = gateway.divideNoPagamento ? await this.contasDaVenda(parceiro?.id ?? null, loja.associadoId) : null;
 
     const venda = await this.prisma.$transaction(async (tx) => {
       // estoque de parceiro é do parceiro. O da associação é reservado já na
@@ -172,6 +192,11 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
         taxaPct: num(produto.categoria.taxaAssociacaoPct),
         temParceiro: Boolean(parceiro),
       });
+      // o meio desconta a tarifa do que sobra para quem emite; se a comissão
+      // e a taxa não couberem, ele bloqueia o split e a venda fica travada
+      if (contas && partes.comissao + (parceiro ? partes.associacao : 0) > total - gateway.custoMaximo(total)) {
+        throw new ConflictException('Este produto está com comissão e taxa acima do que a venda comporta. Avise a associação.');
+      }
 
       return tx.venda.create({
         data: {
@@ -194,6 +219,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
           total,
           valorAssociacao: partes.associacao,
           valorParceiro: partes.parceiro,
+          divisaoNoPagamento: gateway.divideNoPagamento,
           status: StatusVenda.AGUARDANDO_PGTO,
           dataVenda: agora,
           comissao: {
@@ -209,11 +235,21 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     });
 
     try {
+      const comissao = await this.prisma.comissao.findUniqueOrThrow({ where: { vendaId: venda.id } });
+      const partes: Parte[] = contas
+        ? [
+            { walletId: contas.associado.walletId, valor: num(comissao.valor), descricao: `Comissão ${venda.ref}` },
+            // produto da associação: a cobrança já é dela, a taxa não vai no split
+            ...(parceiro ? [{ walletId: null, valor: num(venda.valorAssociacao), descricao: `Taxa ${venda.ref}` }] : []),
+          ]
+        : [];
       const cobranca = await gateway.cobrar({
         ref: venda.ref,
         valor: num(venda.total),
         descricao: `${produto.nome} — loja ${loja.nome}`,
         cliente: { nome: venda.clienteNome, email: venda.clienteEmail!, cpf: venda.clienteCpf! },
+        emissor: this.abrir(contas?.parceiro ?? null),
+        partes,
       });
       await this.prisma.venda.update({
         where: { id: venda.id },
@@ -268,6 +304,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       entrega: v.entrega,
       pix: v.status === StatusVenda.AGUARDANDO_PGTO ? v.pagamentoPix : null,
       pagamentoSimulado: Boolean(this.gateway?.simulado),
+      meioPagamento: this.gateway?.nome ?? null,
       criadoEm: v.criadoEm,
       expiraEm: v.expiraEm,
       pagoEm: v.pagoEm,
@@ -326,7 +363,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       if (v.status === StatusVenda.CANCELADA) {
         // pago depois do prazo: o estoque já voltou e pode ter sido vendido
         // a outro comprador — devolve o dinheiro em vez de vender sem produto
-        await this.cobrador().estornar({ ref: pagamentoRef, valor: num(v.total) });
+        await this.cobrador().estornar({ ref: pagamentoRef, valor: num(v.total), emissor: await this.emissorDe(v) });
         this.logger.warn(`${v.ref} foi pago depois de expirar; pagamento estornado.`);
         return { ref: v.ref, status: v.status, estornado: true };
       }
@@ -437,7 +474,14 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     return { ref: v.ref, situacaoNoParceiro: situacao.situacao, ...depois };
   }
 
-  /** Os pedidos pagos e ainda não entregues, em lote — o que a sincronia periódica roda. */
+  /** O que roda a cada 30 minutos e no botão "Atualizar em andamento". */
+  async rodada() {
+    const sincronia = await this.sincronizarAndamento();
+    const { liberadas } = await this.liberarGarantias();
+    return { ...sincronia, comissoesLiberadas: liberadas };
+  }
+
+  /** Os pedidos pagos e ainda não entregues, em lote. */
   async sincronizarAndamento() {
     const pendentes = await this.prisma.venda.findMany({
       where: {
@@ -635,7 +679,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     }
     const aposLiberacao = !!v.liberaEm && v.liberaEm <= new Date();
 
-    await this.cobrador().estornar({ ref: v.pagamentoRef!, valor: num(v.total) });
+    await this.cobrador().estornar({ ref: v.pagamentoRef!, valor: num(v.total), emissor: await this.emissorDe(v) });
     await this.prisma.$transaction(async (tx) => {
       await this.desfazer(tx, id, StatusVenda.REEMBOLSADA);
       await tx.reclamacao.updateMany({
@@ -709,7 +753,8 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     const [liberadas, emCarencia, repasses, parceiros] = await Promise.all([
       this.prisma.venda.groupBy({
         by: ['parceiroId'],
-        where: { ...vendaLiberada(agora), parceiroId: { not: null } },
+        // o que o meio dividiu no pagamento já está na conta do parceiro
+        where: { ...vendaLiberada(agora), parceiroId: { not: null }, divisaoNoPagamento: false },
         _sum: { valorParceiro: true },
         _count: true,
       }),
@@ -718,6 +763,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
         where: {
           modelo: ModeloVenda.CHECKOUT,
           parceiroId: { not: null },
+          divisaoNoPagamento: false,
           status: { in: EM_ANDAMENTO },
           NOT: vendaLiberada(agora),
         },
@@ -779,6 +825,130 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     return lista.map((r) => ({ ...r, valor: num(r.valor) }));
   }
 
+  // ---------------------------------------------------------------- meio de pagamento
+
+  /**
+   * Fim da carência num meio que divide no pagamento: solta a comissão retida
+   * na conta do associado. A partir daí ela é dele; a comissão vira paga.
+   * Uma falha fica no log e é tentada de novo na próxima rodada.
+   */
+  async liberarGarantias() {
+    if (!this.gateway?.divideNoPagamento) return { liberadas: 0 };
+    const vendas = await this.prisma.venda.findMany({
+      where: { ...vendaLiberada(), divisaoNoPagamento: true, garantiaLiberadaEm: null, pagamentoRef: { not: null } },
+      select: {
+        id: true, ref: true, pagamentoRef: true, associadoId: true,
+        associado: { select: { contaPagamento: true } },
+        comissao: { select: { valor: true } },
+      },
+      take: 100,
+    });
+
+    let liberadas = 0;
+    for (const v of vendas) {
+      try {
+        await this.gateway.liberarGarantia({
+          ref: v.pagamentoRef!,
+          recebedor: this.abrir(v.associado.contaPagamento),
+        });
+      } catch (e) {
+        this.logger.error(`Comissão de ${v.ref} não foi liberada no meio: ${(e as Error).message}`);
+        continue;
+      }
+      const agora = new Date();
+      await this.prisma.$transaction([
+        this.prisma.venda.update({ where: { id: v.id }, data: { garantiaLiberadaEm: agora } }),
+        this.prisma.comissao.update({ where: { vendaId: v.id }, data: { status: StatusComissao.PAGA, pagoEm: agora } }),
+        this.prisma.notificacao.create({
+          data: {
+            associadoId: v.associadoId,
+            titulo: 'Comissão liberada',
+            mensagem: `A comissão de R$ ${num(v.comissao?.valor).toFixed(2)} do pedido ${v.ref} saiu da carência e está disponível na sua conta de pagamento.`,
+            tipo: TipoNotificacao.COMISSAO,
+            link: '/portal/financeiro',
+          },
+        }),
+      ]);
+      liberadas += 1;
+    }
+    return { liberadas };
+  }
+
+  /**
+   * Aviso do Asaas. Cada evento vale uma vez (o Asaas entrega "pelo menos uma
+   * vez"); o que não é de pedido do checkout fica registrado e é ignorado.
+   * Responde sem erro sempre que o aviso foi guardado: um erro faria o Asaas
+   * repetir e, depois de 15 falhas, pausar a fila inteira.
+   */
+  async receberEventoAsaas(corpo: Record<string, unknown>) {
+    const id = typeof corpo.id === 'string' ? corpo.id : null;
+    const evento = typeof corpo.event === 'string' ? corpo.event : null;
+    if (!id || !evento) throw new BadRequestException('Aviso sem id ou event.');
+    const pagamento = (corpo.payment ?? null) as { id?: string } | null;
+    const cobrancaRef = pagamento?.id ?? null;
+
+    try {
+      await this.prisma.eventoPagamento.create({
+        data: { id, meio: 'asaas', evento, cobrancaRef, payload: corpo as Prisma.InputJsonValue },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return { repetido: true };
+      throw e;
+    }
+
+    let erro: string | null = null;
+    try {
+      await this.tratarEventoAsaas(evento, cobrancaRef);
+    } catch (e) {
+      erro = (e as Error).message;
+      this.logger.error(`Aviso ${evento} (${id}) do Asaas falhou: ${erro}`);
+    }
+    await this.prisma.eventoPagamento.update({
+      where: { id },
+      data: { processadoEm: new Date(), erro: erro?.slice(0, 500) ?? null },
+    });
+    return { recebido: true };
+  }
+
+  private async tratarEventoAsaas(evento: string, cobrancaRef: string | null) {
+    if (!cobrancaRef) return;
+    const v = await this.prisma.venda.findUnique({
+      where: { pagamentoRef: cobrancaRef },
+      select: { id: true, ref: true, status: true },
+    });
+    if (!v) return; // cobrança que não é de pedido (ex.: mensalidade, no futuro)
+
+    switch (evento) {
+      // Pix e boleto chegam como RECEIVED; cartão, como CONFIRMED
+      case 'PAYMENT_RECEIVED':
+      case 'PAYMENT_CONFIRMED':
+        await this.confirmarPagamento(cobrancaRef);
+        return;
+      case 'PAYMENT_REFUNDED':
+        // estorno feito direto no painel do Asaas: a plataforma acompanha
+        if (EM_ANDAMENTO.includes(v.status)) await this.desfazerEstornado(v.id, v.ref);
+        return;
+      case 'PAYMENT_SPLIT_DIVERGENCE_BLOCK':
+      case 'PAYMENT_CHARGEBACK_REQUESTED':
+      case 'PAYMENT_CHARGEBACK_DISPUTE':
+        // pedem gente: 2 dias úteis para corrigir o split; contestação no cartão
+        this.logger.error(`Pedido ${v.ref}: ${evento}. Verifique no painel do Asaas.`);
+        return;
+    }
+  }
+
+  /** O meio já devolveu o dinheiro: só desfaz a venda aqui, sem estornar de novo. */
+  private async desfazerEstornado(id: string, ref: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.desfazer(tx, id, StatusVenda.REEMBOLSADA);
+      await tx.reclamacao.updateMany({
+        where: { vendaId: id, status: StatusReclamacao.ABERTA },
+        data: { status: StatusReclamacao.REEMBOLSADA, resolucao: 'Estornado pelo meio de pagamento.', resolvidaEm: new Date() },
+      });
+    });
+    this.logger.warn(`${ref} foi estornado fora da plataforma; pedido marcado como reembolsado.`);
+  }
+
   // ---------------------------------------------------------------- apoio
 
   /**
@@ -788,11 +958,18 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
   async expirarPendentes() {
     const vencidos = await this.prisma.venda.findMany({
       where: { modelo: ModeloVenda.CHECKOUT, status: StatusVenda.AGUARDANDO_PGTO, expiraEm: { lt: new Date() } },
-      select: { id: true },
+      select: { id: true, ref: true, pagamentoRef: true, parceiroId: true, divisaoNoPagamento: true },
       take: 100,
     });
-    for (const { id } of vencidos) {
-      await this.prisma.$transaction((tx) => this.desfazer(tx, id, StatusVenda.CANCELADA));
+    for (const v of vencidos) {
+      await this.prisma.$transaction((tx) => this.desfazer(tx, v.id, StatusVenda.CANCELADA));
+      // derruba o Pix no meio, para ninguém pagar o que já foi cancelado. Se
+      // falhar, um pagamento atrasado ainda é estornado em confirmarPagamento
+      if (this.gateway && v.pagamentoRef) {
+        await this.emissorDe(v)
+          .then((emissor) => this.gateway!.cancelar({ ref: v.pagamentoRef!, emissor }))
+          .catch((e) => this.logger.warn(`Cobrança de ${v.ref} não foi cancelada no meio: ${(e as Error).message}`));
+      }
     }
   }
 
@@ -889,6 +1066,38 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     });
     if (!v || v.modelo !== ModeloVenda.CHECKOUT) throw new NotFoundException('Pedido não encontrado.');
     return v;
+  }
+
+  /**
+   * As contas que a venda usa num meio que divide no pagamento: a do
+   * associado (recebe a comissão) e a do fornecedor (emite a cobrança).
+   */
+  private async contasDaVenda(parceiroId: string | null, associadoId: string) {
+    const contas = await this.prisma.contaPagamento.findMany({
+      where: { OR: [{ associadoId }, ...(parceiroId ? [{ parceiroId }] : [])] },
+    });
+    const associado = contas.find((c) => c.associadoId === associadoId);
+    const parceiro = parceiroId ? contas.find((c) => c.parceiroId === parceiroId) : undefined;
+    if (associado?.status !== StatusContaPagamento.APROVADA) {
+      throw new ConflictException('Esta loja ainda não está pronta para vender pelo checkout.');
+    }
+    if (parceiroId && parceiro?.status !== StatusContaPagamento.APROVADA) {
+      throw new ConflictException('Este produto ainda não pode ser vendido pelo checkout.');
+    }
+    return { associado, parceiro: parceiro ?? null };
+  }
+
+  /** A conta no meio de pagamento, com a chave decifrada só na hora do uso. */
+  private abrir(conta: { chaveCifrada: string } | null): Conta {
+    return conta ? { chave: decifrar(conta.chaveCifrada, this.chaveCifra) } : null;
+  }
+
+  /** Quem emitiu a cobrança da venda: o fornecedor, quando o meio divide; senão, a associação. */
+  private async emissorDe(v: { parceiroId: string | null; divisaoNoPagamento: boolean }): Promise<Conta> {
+    if (!v.divisaoNoPagamento || !v.parceiroId) return null;
+    const conta = await this.prisma.contaPagamento.findUnique({ where: { parceiroId: v.parceiroId } });
+    if (!conta) throw new ConflictException('A conta de pagamento do parceiro não existe mais.');
+    return this.abrir(conta);
   }
 
   private cobrador(): GatewayPagamento {

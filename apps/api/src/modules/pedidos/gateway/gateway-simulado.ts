@@ -6,16 +6,21 @@ import type { Cobranca, ClienteCobranca, GatewayPagamento } from './gateway-paga
 export const MINUTOS_PARA_PAGAR = 30;
 
 /**
- * Meio de pagamento de mentira, para testar o checkout de ponta a ponta
- * enquanto o real não é escolhido. Não movimenta dinheiro: o pagamento é
- * confirmado pelo botão "Simular pagamento" da tela do pedido.
+ * Meio de pagamento de mentira, para testar o checkout de ponta a ponta sem
+ * dinheiro. O pagamento é confirmado pelo botão "Simular pagamento" da tela
+ * do pedido. Não divide no pagamento: a associação "recebe" tudo e repassa.
  *
- * Nunca roda em produção — o módulo recusa o checkout lá sem meio real.
+ * Nunca roda em produção sem aviso — o módulo registra o alerta.
  */
 export class GatewaySimulado implements GatewayPagamento {
   readonly nome = 'simulado';
   readonly simulado = true;
+  readonly divideNoPagamento = false;
   private readonly logger = new Logger(GatewaySimulado.name);
+
+  custoMaximo(): number {
+    return 0;
+  }
 
   async cobrar(pedido: { ref: string; valor: number; descricao: string; cliente: ClienteCobranca }): Promise<Cobranca> {
     const ref = `SIM-${randomBytes(6).toString('hex')}`;
@@ -30,4 +35,8 @@ export class GatewaySimulado implements GatewayPagamento {
   async estornar(cobranca: { ref: string; valor: number }): Promise<void> {
     this.logger.log(`Estorno de R$ ${cobranca.valor.toFixed(2)} da cobrança ${cobranca.ref}`);
   }
+
+  async cancelar(): Promise<void> {}
+
+  async liberarGarantia(): Promise<void> {}
 }

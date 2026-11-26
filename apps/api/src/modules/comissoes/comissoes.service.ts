@@ -215,7 +215,12 @@ export class ComissoesService {
     const agora = new Date();
     const [liberadas, emCarencia, sacado, emProcessamento] = await Promise.all([
       this.prisma.comissao.aggregate({
-        where: { associadoId, status: StatusComissao.PROCESSANDO, venda: vendaLiberada(agora) },
+        // a dividida no pagamento cai direto na conta do associado: não passa pelo saque
+        where: {
+          associadoId,
+          status: StatusComissao.PROCESSANDO,
+          venda: { ...vendaLiberada(agora), divisaoNoPagamento: false },
+        },
         _sum: { valor: true },
       }),
       this.prisma.comissao.aggregate({

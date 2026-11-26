@@ -342,6 +342,7 @@ model Associado {
   metricas        MetricaDiaria[]
   solicitacoes    SolicitacaoServico[]
   conteudosVistos ConteudoInteracao[]
+  contaPagamento  ContaPagamento?
 
   @@index([status, planoId])
   @@index([nicho])
@@ -538,6 +539,12 @@ model Venda {
   /// Entrega + carência do parceiro. Daí em diante as partes podem ser repassadas,
   /// desde que não haja reclamação aberta.
   liberaEm             DateTime?
+  /// A divisão foi feita pelo meio de pagamento (split, decisão de 26/11): cada
+  /// parte caiu direto na conta de quem recebe. Nem repasse ao parceiro nem
+  /// saque da comissão passam pela associação.
+  divisaoNoPagamento   Boolean     @default(false)
+  /// Quando a comissão retida na conta do associado foi liberada, no fim da carência.
+  garantiaLiberadaEm   DateTime?
 
   produto     Produto         @relation(fields: [produtoId], references: [id])
   associado   Associado       @relation(fields: [associadoId], references: [id])
@@ -654,6 +661,52 @@ enum StatusEventoWebhook {
 /// Guarda o payload cru antes de qualquer interpretação: se o processamento
 /// falhar, a venda não se perde — é reprocessável. E é o que garante
 /// idempotência, já que todo parceiro reenvia webhook.
+enum StatusContaPagamento {
+  EM_ANALISE
+  APROVADA
+  RECUSADA
+}
+
+/// Conta de quem recebe no meio de pagamento (subconta no Asaas). O
+/// fornecedor emite a cobrança na dele; o associado recebe a comissão na dele,
+/// retida até o fim da carência (decisão de 26/11). Uma das duas pontas,
+/// parceiro ou associado, sempre preenchida.
+model ContaPagamento {
+  id           String               @id @default(uuid())
+  parceiroId   String?              @unique
+  associadoId  String?              @unique
+  meio         String
+  /// Identificador da conta e da carteira (para o split) no meio de pagamento.
+  contaId      String               @unique
+  walletId     String               @unique
+  /// Chave de API da conta, cifrada com CHAVE_CIFRA. Nunca em texto aberto.
+  chaveCifrada String
+  status       StatusContaPagamento @default(EM_ANALISE)
+  criadoEm     DateTime             @default(now())
+  atualizadoEm DateTime             @updatedAt
+
+  parceiro  Parceiro?  @relation(fields: [parceiroId], references: [id], onDelete: Cascade)
+  associado Associado? @relation(fields: [associadoId], references: [id], onDelete: Cascade)
+
+  @@map("contas_pagamento")
+}
+
+/// Aviso recebido do meio de pagamento. O id é o do próprio evento: o meio
+/// entrega "pelo menos uma vez", e o mesmo aviso repetido é ignorado.
+model EventoPagamento {
+  id           String    @id
+  meio         String
+  evento       String
+  cobrancaRef  String?
+  payload      Json
+  erro         String?
+  recebidoEm   DateTime  @default(now())
+  processadoEm DateTime?
+
+  @@index([cobrancaRef])
+  @@map("eventos_pagamento")
+}
+
 model EventoWebhook {
   id           String              @id @default(uuid())
   parceiroId   String
@@ -744,11 +797,12 @@ model Parceiro {
   criadoEm      DateTime    @default(now())
   atualizadoEm  DateTime    @updatedAt
 
-  beneficios Beneficio[]
-  eventos    EventoWebhook[]
-  produtos   Produto[]
-  vendas     Venda[]
-  repasses   RepasseParceiro[]
+  beneficios     Beneficio[]
+  eventos        EventoWebhook[]
+  produtos       Produto[]
+  vendas         Venda[]
+  repasses       RepasseParceiro[]
+  contaPagamento ContaPagamento?
 
   @@map("parceiros")
 }
