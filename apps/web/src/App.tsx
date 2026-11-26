@@ -20,6 +20,7 @@ import { Integracoes } from '@/paginas/admin/Integracoes';
 import { ProdutoNovo } from '@/paginas/admin/ProdutoNovo';
 import { Lojas } from '@/paginas/admin/Lojas';
 import { LojaDetalhe } from '@/paginas/admin/LojaDetalhe';
+import { Pedidos } from '@/paginas/admin/Pedidos';
 import { Vendas } from '@/paginas/admin/Vendas';
 import { Comissoes } from '@/paginas/admin/Comissoes';
 import { Financeiro } from '@/paginas/admin/Financeiro';
@@ -52,6 +53,8 @@ import { MeuPlano } from '@/paginas/portal/MeuPlano';
 import { MeuPerfil } from '@/paginas/portal/MeuPerfil';
 import { Notificacoes } from '@/paginas/portal/Notificacoes';
 
+import { Checkout } from '@/paginas/publico/Checkout';
+import { Pedido } from '@/paginas/publico/Pedido';
 import { Vitrine } from '@/paginas/publico/Vitrine';
 import { PerfilPublico } from '@/paginas/publico/PerfilPublico';
 
@@ -61,6 +64,8 @@ export function App() {
       {/* --------------------------------------------------- público */}
       <Route path="/acesso" element={<Acesso />} />
       <Route path="/loja/:slug" element={<Vitrine />} />
+      <Route path="/loja/:slug/comprar/:produtoId" element={<Checkout />} />
+      <Route path="/pedido/:acesso" element={<Pedido />} />
       <Route path="/perfil/:handle" element={<PerfilPublico />} />
 
       {/* o login só aparece depois do código de acesso */}
@@ -82,6 +87,7 @@ export function App() {
           <Route path="catalogo/:id" element={<ProdutoDetalhe />} />
           <Route path="lojas" element={<Lojas />} />
           <Route path="lojas/:id" element={<LojaDetalhe />} />
+          <Route path="pedidos" element={<Pedidos />} />
           <Route path="vendas" element={<Vendas />} />
           <Route path="comissoes" element={<Comissoes />} />
           <Route path="financeiro" element={<Financeiro />} />

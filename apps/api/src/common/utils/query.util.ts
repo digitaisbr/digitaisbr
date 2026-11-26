@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, StatusVenda } from '@prisma/client';
 
 /** Monta um filtro OR de `contains` case-insensitive sobre os campos informados. */
 export function buscaTextual<T extends string>(
@@ -37,3 +37,11 @@ export function intervaloDatas(
     ...(ate ? { lte: new Date(`${ate}T23:59:59.999Z`) } : {}),
   };
 }
+
+/**
+ * Venda aprovada: paga e não desfeita. No checkout, a venda segue para
+ * enviada e entregue e continua sendo receita — contar só PAGA a faria
+ * sumir dos relatórios assim que o parceiro despacha.
+ */
+export const STATUS_APROVADOS: StatusVenda[] = [StatusVenda.PAGA, StatusVenda.ENVIADA, StatusVenda.ENTREGUE];
+export const VENDA_APROVADA = { in: STATUS_APROVADOS };

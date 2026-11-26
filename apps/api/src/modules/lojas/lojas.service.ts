@@ -1,9 +1,11 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { Prisma, StatusProduto, StatusVenda } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { GATEWAY_PAGAMENTO, type GatewayPagamento } from '../pedidos/gateway/gateway-pagamento';
+import { vendePeloCheckout } from '../pedidos/pedidos.service';
 import { ORDEM_PLANO } from '../../common/guards/plano.guard';
-import { buscaTextual, num, ordenar } from '../../common/utils/query.util';
+import { buscaTextual, num, ordenar, VENDA_APROVADA } from '../../common/utils/query.util';
 import {
   AdicionarProdutoDto,
   AtualizarLojaDto,
@@ -15,7 +17,10 @@ const CAMPOS_ORDENAVEIS = ['nome', 'visualizacoes', 'criadoEm'];
 
 @Injectable()
 export class LojasService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(GATEWAY_PAGAMENTO) private readonly gateway: GatewayPagamento | null,
+  ) {}
 
   async listar(f: FiltrarLojasDto): Promise<PaginatedResult<unknown>> {
     const where: Prisma.LojaWhereInput = {
@@ -76,7 +81,7 @@ export class LojasService {
     });
 
     const vendas = await this.prisma.venda.aggregate({
-      where: { lojaId: id, status: StatusVenda.PAGA },
+      where: { lojaId: id, status: VENDA_APROVADA },
       _sum: { total: true },
       _count: true,
     });
@@ -151,7 +156,9 @@ export class LojasService {
             produto: {
               include: {
                 categoria: { select: { nome: true, cor: true } },
-                parceiro: { select: { ativo: true, encerraEm: true } },
+                parceiro: {
+                  select: { ativo: true, encerraEm: true, modeloVenda: true, pedidosUrl: true, webhookSecret: true },
+                },
               },
             },
           },
@@ -204,6 +211,13 @@ export class LojasService {
             : null,
         /** usar com /portal/r/{codigo}; ausente = produto sem rastreio */
         codigoAfiliado: codigoPorProduto.get(lp.produtoId) ?? null,
+        /**
+         * Compra no checkout da plataforma (decisão de 12/11); falso = site do
+         * parceiro. Sem meio de pagamento configurado, o checkout está
+         * desligado e a vitrine segue vendendo pelo link, como antes.
+         */
+        checkoutProprio: this.gateway !== null && vendePeloCheckout(lp.produto.parceiro),
+        estoque: lp.produto.estoque,
       })),
     };
   }

@@ -1,9 +1,9 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { NivelPlano, TipoBeneficio } from '@prisma/client';
-import { Transform } from 'class-transformer';
+import { ModeloVenda, NivelPlano, TipoBeneficio } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
-  IsDateString, IsEmail, IsEnum, IsOptional, IsString, IsUrl, Matches, MinLength,
+  IsDateString, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUrl, Matches, Max, Min, MinLength,
 } from 'class-validator';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
 import { EhCnpj } from '../../../common/validators/cnpj.validator';
@@ -52,6 +52,33 @@ export class CriarParceiroDto {
   @IsOptional()
   @IsBoolean()
   ativo?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ModeloVenda,
+    default: ModeloVenda.CHECKOUT,
+    description: 'CHECKOUT: o comprador paga na plataforma. AFILIADO: paga no site do parceiro.',
+  })
+  @IsOptional()
+  @IsEnum(ModeloVenda)
+  modeloVenda?: ModeloVenda;
+
+  @ApiPropertyOptional({ default: 7, description: 'Dias depois da entrega até liberar o repasse' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  // os 7 dias de arrependimento do Código de Defesa do Consumidor cabem dentro
+  @Min(7, { message: 'A carência mínima é de 7 dias, o prazo de arrependimento.' })
+  @Max(90)
+  carenciaDias?: number;
+
+  @ApiPropertyOptional({
+    example: 'https://api.parceiro.com/digitaisbr/pedidos',
+    description: 'API de pedidos do parceiro no contrato da plataforma (recebe o pedido pago e informa a situação)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsUrl({ require_tld: false, protocols: ['https', 'http'], require_protocol: true }, { message: 'Endereço inválido.' })
+  pedidosUrl?: string | null;
 }
 
 export class AtualizarParceiroDto extends PartialType(CriarParceiroDto) {

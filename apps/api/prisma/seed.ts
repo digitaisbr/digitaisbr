@@ -256,7 +256,7 @@ async function limpar(): Promise<void> {
   // ordem inversa das dependências
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
-      "conquistas_associados", "conquistas", "lancamentos_financeiros", "saques",
+      "reclamacoes", "repasses_parceiro", "conquistas_associados", "conquistas", "lancamentos_financeiros", "saques",
       "campanhas", "notificacoes", "solicitacoes_servico", "profissionais",
       "escritorios_parceiros", "tickets_mensagens", "tickets", "curtidas_post",
       "comentarios_post", "posts_comunidade", "categorias_comunidade",

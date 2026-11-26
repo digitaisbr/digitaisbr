@@ -8,7 +8,7 @@ import {
   StatusVenda,
 } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { intervaloDatas, num } from '../../common/utils/query.util';
+import { intervaloDatas, num, STATUS_APROVADOS, VENDA_APROVADA } from '../../common/utils/query.util';
 
 @Injectable()
 export class DashboardService {
@@ -39,8 +39,8 @@ export class DashboardService {
       this.prisma.associado.count(),
       this.prisma.associado.count({ where: { status: StatusAssociado.ATIVO } }),
       this.prisma.venda.count(),
-      this.prisma.venda.count({ where: { status: StatusVenda.PAGA } }),
-      this.prisma.venda.aggregate({ where: { status: StatusVenda.PAGA }, _sum: { total: true } }),
+      this.prisma.venda.count({ where: { status: VENDA_APROVADA } }),
+      this.prisma.venda.aggregate({ where: { status: VENDA_APROVADA }, _sum: { total: true } }),
       this.prisma.loja.count(),
       this.prisma.loja.count({ where: { ativa: true } }),
       this.prisma.produto.count(),
@@ -91,7 +91,7 @@ export class DashboardService {
    */
   async receitaEComissoes(meses = 6) {
     const ultima = await this.prisma.venda.findFirst({
-      where: { status: StatusVenda.PAGA },
+      where: { status: VENDA_APROVADA },
       orderBy: { dataVenda: 'desc' },
       select: { dataVenda: true },
     });
@@ -114,7 +114,7 @@ export class DashboardService {
         FROM vendas v
         LEFT JOIN comissoes c ON c."vendaId" = v.id
        WHERE v."dataVenda" >= ${desde}
-         AND v.status = 'PAGA'
+         AND v.status IN ('PAGA', 'ENVIADA', 'ENTREGUE')
        GROUP BY 1
        ORDER BY 1
     `;
@@ -183,8 +183,8 @@ export class DashboardService {
       },
       vendas: {
         total: vendas.reduce((s, v) => s + v._count, 0),
-        aprovadas: vendaPor(StatusVenda.PAGA)?._count ?? 0,
-        receita: num(vendaPor(StatusVenda.PAGA)?._sum.total),
+        aprovadas: STATUS_APROVADOS.reduce((t, st) => t + (vendaPor(st)?._count ?? 0), 0),
+        receita: STATUS_APROVADOS.reduce((t, st) => t + num(vendaPor(st)?._sum.total), 0),
       },
       comissoes: {
         recebidas: comissaoPor(StatusComissao.PAGA),
@@ -229,7 +229,7 @@ export class DashboardService {
 
     const [aprovadas, porStatus, porPlano, topProdutos, topAssociados, lojas] = await Promise.all([
       this.prisma.venda.aggregate({
-        where: { ...whereVenda, status: StatusVenda.PAGA },
+        where: { ...whereVenda, status: VENDA_APROVADA },
         _sum: { total: true },
         _avg: { total: true },
         _count: true,
@@ -242,14 +242,14 @@ export class DashboardService {
       }),
       this.prisma.venda.groupBy({
         by: ['produtoId'],
-        where: { ...whereVenda, status: StatusVenda.PAGA },
+        where: { ...whereVenda, status: VENDA_APROVADA },
         _sum: { total: true, quantidade: true },
         orderBy: { _sum: { total: 'desc' } },
         take: 5,
       }),
       this.prisma.venda.groupBy({
         by: ['associadoId'],
-        where: { ...whereVenda, status: StatusVenda.PAGA },
+        where: { ...whereVenda, status: VENDA_APROVADA },
         _sum: { total: true },
         _count: true,
         orderBy: { _sum: { total: 'desc' } },

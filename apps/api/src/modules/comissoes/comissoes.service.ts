@@ -1,8 +1,9 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Prisma, StatusComissao, TipoNotificacao } from '@prisma/client';
+import { ModeloVenda, Prisma, StatusComissao, TipoNotificacao } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { intervaloDatas, num, ordenar } from '../../common/utils/query.util';
+import { intervaloDatas, num, ordenar, VENDA_APROVADA } from '../../common/utils/query.util';
+import { vendaLiberada } from '../pedidos/pedidos.service';
 import { AlterarStatusComissaoDto, FiltrarComissoesDto, PagarComissoesDto } from './dto/comissao.dto';
 
 const CAMPOS_ORDENAVEIS = ['valor', 'percentual', 'criadoEm', 'pagoEm'];
@@ -87,6 +88,13 @@ export class ComissoesService {
   }
 
   async alterarStatus(id: string, dto: AlterarStatusComissaoDto) {
+    const atual = await this.prisma.comissao.findUniqueOrThrow({
+      where: { id },
+      select: { venda: { select: { modelo: true } } },
+    });
+    if (atual.venda.modelo === ModeloVenda.CHECKOUT) {
+      throw new ConflictException('A comissão de venda pelo checkout segue o pedido: use a tela de Pedidos.');
+    }
     const comissao = await this.prisma.comissao.update({
       where: { id },
       data: {
@@ -103,11 +111,20 @@ export class ComissoesService {
     return this.prisma.$transaction(async (tx) => {
       const comissoes = await tx.comissao.findMany({
         where: { id: { in: dto.ids } },
-        include: { associado: { select: { id: true, nome: true } } },
+        include: {
+          associado: { select: { id: true, nome: true } },
+          venda: { select: { modelo: true } },
+        },
       });
 
       if (comissoes.length !== dto.ids.length) {
         throw new ConflictException('Uma ou mais comissões informadas não existem.');
+      }
+      if (comissoes.some((c) => c.venda.modelo === ModeloVenda.CHECKOUT)) {
+        // o dinheiro dessas está com a associação: chega ao associado pelo saque
+        throw new ConflictException(
+          'Comissões de vendas pelo checkout entram no saldo do associado depois da carência e são pagas pelo saque.',
+        );
       }
 
       const invalidas = comissoes.filter((c) => !LIQUIDAVEIS.includes(c.status));
@@ -185,15 +202,32 @@ export class ComissoesService {
     };
   }
 
-  /** Saldo disponível para saque de um associado. */
+  /**
+   * Saldo disponível para saque de um associado.
+   *
+   * Só entra o que a associação recebeu: comissões de vendas pelo checkout já
+   * liberadas (entrega + carência, sem reclamação aberta). Comissão de venda
+   * de afiliado é paga pelo parceiro e nunca passou pela associação (#1).
+   * Um reembolso depois do saque tira a comissão daqui e o saldo é
+   * descontado das próximas, sem cobrança à parte.
+   */
   async saldoDisponivel(associadoId: string) {
-    const [pagas, pendentes, sacado, emProcessamento] = await Promise.all([
+    const agora = new Date();
+    const [liberadas, emCarencia, sacado, emProcessamento] = await Promise.all([
       this.prisma.comissao.aggregate({
-        where: { associadoId, status: StatusComissao.PAGA },
+        where: { associadoId, status: StatusComissao.PROCESSANDO, venda: vendaLiberada(agora) },
         _sum: { valor: true },
       }),
       this.prisma.comissao.aggregate({
-        where: { associadoId, status: { in: LIQUIDAVEIS } },
+        where: {
+          associadoId,
+          status: StatusComissao.PROCESSANDO,
+          venda: {
+            modelo: ModeloVenda.CHECKOUT,
+            status: VENDA_APROVADA,
+            NOT: vendaLiberada(agora),
+          },
+        },
         _sum: { valor: true },
       }),
       this.prisma.saque.aggregate({
@@ -206,13 +240,13 @@ export class ComissoesService {
       }),
     ]);
 
-    const ganho = num(pagas._sum.valor);
+    const ganho = num(liberadas._sum.valor);
     const jaSacado = num(sacado._sum.valor);
     const bloqueado = num(emProcessamento._sum.valor);
 
     return {
       totalGanho: ganho,
-      comissoesPendentes: num(pendentes._sum.valor),
+      comissoesPendentes: num(emCarencia._sum.valor),
       saquesRealizados: jaSacado,
       emProcessamento: bloqueado,
       disponivelParaSaque: Number(Math.max(ganho - jaSacado - bloqueado, 0).toFixed(2)),

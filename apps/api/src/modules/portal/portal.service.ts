@@ -4,7 +4,7 @@ import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NichosService } from '../nichos/nichos.service';
 import { ORDEM_PLANO } from '../../common/guards/plano.guard';
-import { intervaloDatas, num } from '../../common/utils/query.util';
+import { intervaloDatas, num, VENDA_APROVADA } from '../../common/utils/query.util';
 import { ComissoesService } from '../comissoes/comissoes.service';
 import { LojasService } from '../lojas/lojas.service';
 import {
@@ -100,7 +100,7 @@ export class PortalService {
         }),
         this.prisma.conteudo.count({ where: { status: 'PUBLICADO' } }),
         this.prisma.venda.aggregate({
-          where: { associadoId, status: StatusVenda.PAGA },
+          where: { associadoId, status: VENDA_APROVADA },
           _sum: { total: true },
         }),
       ]);
@@ -482,7 +482,7 @@ export class PortalService {
       }),
       this.prisma.venda.groupBy({
         by: ['produtoId'],
-        where: { associadoId, status: StatusVenda.PAGA },
+        where: { associadoId, status: VENDA_APROVADA },
         _sum: { total: true },
         orderBy: { _sum: { total: 'desc' } },
         take: 5,

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import {
+  ModeloVenda,
   Prisma,
   StatusComissao,
   StatusProduto,
@@ -9,7 +10,7 @@ import {
 } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { buscaTextual, intervaloDatas, num, ordenar } from '../../common/utils/query.util';
+import { buscaTextual, intervaloDatas, num, ordenar, VENDA_APROVADA } from '../../common/utils/query.util';
 import { AtualizarStatusVendaDto, CriarVendaDto, FiltrarVendasDto } from './dto/venda.dto';
 
 const CAMPOS_ORDENAVEIS = ['dataVenda', 'total', 'criadoEm', 'ref'];
@@ -18,6 +19,9 @@ const CAMPOS_ORDENAVEIS = ['dataVenda', 'total', 'criadoEm', 'ref'];
 const TRANSICOES: Record<StatusVenda, StatusVenda[]> = {
   [StatusVenda.AGUARDANDO_PGTO]: [StatusVenda.PAGA, StatusVenda.CANCELADA],
   [StatusVenda.PAGA]: [StatusVenda.REEMBOLSADA],
+  // envio e entrega só existem no checkout, que tem fluxo próprio (pedidos)
+  [StatusVenda.ENVIADA]: [],
+  [StatusVenda.ENTREGUE]: [],
   [StatusVenda.CANCELADA]: [],
   [StatusVenda.REEMBOLSADA]: [],
 };
@@ -138,34 +142,7 @@ export class VendasService {
 
       const bruto = num(produto.preco) * quantidade;
 
-      // cupom: precisa pertencer ao associado, estar ativo, dentro da validade e do limite
-      let desconto = 0;
-      let cupomId: string | null = null;
-      if (dto.cupom) {
-        const cupom = await tx.cupom.findUnique({
-          where: { associadoId_codigo: { associadoId: associadoOrigem, codigo: dto.cupom.toUpperCase() } },
-        });
-        if (!cupom || !cupom.ativo) throw new BadRequestException('Cupom inválido ou inativo.');
-        if (cupom.validoAte && cupom.validoAte < new Date()) {
-          throw new BadRequestException('Cupom expirado.');
-        }
-        if (cupom.limiteUsos !== null && cupom.usos >= cupom.limiteUsos) {
-          throw new BadRequestException('Cupom atingiu o limite de usos.');
-        }
-        if (cupom.compraMinima && bruto < num(cupom.compraMinima)) {
-          throw new BadRequestException(
-            `Cupom exige compra mínima de R$ ${num(cupom.compraMinima).toFixed(2)}.`,
-          );
-        }
-
-        desconto =
-          cupom.tipoDesconto === TipoDesconto.PERCENTUAL
-            ? (bruto * num(cupom.desconto)) / 100
-            : Math.min(num(cupom.desconto), bruto);
-        cupomId = cupom.id;
-
-        await tx.cupom.update({ where: { id: cupom.id }, data: { usos: { increment: 1 } } });
-      }
+      const { desconto, cupomId } = await aplicarCupom(tx, associadoOrigem, dto.cupom, bruto);
 
       const total = Number((bruto - desconto).toFixed(2));
 
@@ -195,8 +172,9 @@ export class VendasService {
 
       const venda = await tx.venda.create({
         data: {
-          ref: await this.proximaRef(tx),
+          ref: await proximaRef(tx),
           produtoId: produto.id,
+          parceiroId: produto.parceiroId,
           associadoId: associado.id,
           lojaId: dto.lojaId ?? associado.loja?.id ?? null,
           cupomId,
@@ -265,6 +243,11 @@ export class VendasService {
         include: { comissao: true, produto: true },
       });
 
+      if (venda.modelo === ModeloVenda.CHECKOUT) {
+        // pagamento, envio, entrega e reembolso do checkout mexem em dinheiro
+        // recebido pela associação: passam pela tela de Pedidos
+        throw new ConflictException(`A venda ${venda.ref} é do checkout: use a tela de Pedidos.`);
+      }
       if (venda.status === dto.status) {
         throw new ConflictException(`A venda já está com status ${dto.status}.`);
       }
@@ -348,7 +331,7 @@ export class VendasService {
     const [porStatus, aprovadas, comissoes] = await Promise.all([
       this.prisma.venda.groupBy({ by: ['status'], where: base, _count: true, _sum: { total: true } }),
       this.prisma.venda.aggregate({
-        where: { ...base, status: StatusVenda.PAGA },
+        where: { ...base, status: VENDA_APROVADA },
         _sum: { total: true },
         _avg: { total: true },
         _count: true,
@@ -395,7 +378,7 @@ export class VendasService {
         FROM vendas v
         LEFT JOIN comissoes c ON c."vendaId" = v.id
        WHERE v."dataVenda" >= ${desde}
-         AND v.status = 'PAGA'
+         AND v.status IN ('PAGA', 'ENVIADA', 'ENTREGUE')
        GROUP BY 1
        ORDER BY 1
     `;
@@ -435,17 +418,52 @@ export class VendasService {
 
     return [cabecalho.map(escapar).join(','), ...corpo].join('\n');
   }
+}
 
-  // ---------------------------------------------------------------- internos
+/**
+ * Cupom do associado sobre o valor bruto: precisa estar ativo, dentro da
+ * validade, do limite de usos e da compra mínima. Conta o uso.
+ */
+export async function aplicarCupom(
+  tx: Prisma.TransactionClient,
+  associadoId: string,
+  codigo: string | undefined,
+  bruto: number,
+): Promise<{ desconto: number; cupomId: string | null }> {
+  if (!codigo) return { desconto: 0, cupomId: null };
 
-  /** Gera a próxima referência no formato CHK-NNNNN, contínuo com o histórico. */
-  private async proximaRef(tx: Prisma.TransactionClient): Promise<string> {
-    const ultima = await tx.venda.findFirst({
-      where: { ref: { startsWith: 'CHK-' } },
-      orderBy: { ref: 'desc' },
-      select: { ref: true },
-    });
-    const n = ultima ? Number.parseInt(ultima.ref.replace('CHK-', ''), 10) + 1 : 10_000;
-    return `CHK-${n}`;
+  const cupom = await tx.cupom.findUnique({
+    where: { associadoId_codigo: { associadoId, codigo: codigo.toUpperCase() } },
+  });
+  if (!cupom || !cupom.ativo) throw new BadRequestException('Cupom inválido ou inativo.');
+  if (cupom.validoAte && cupom.validoAte < new Date()) {
+    throw new BadRequestException('Cupom expirado.');
   }
+  if (cupom.limiteUsos !== null && cupom.usos >= cupom.limiteUsos) {
+    throw new BadRequestException('Cupom atingiu o limite de usos.');
+  }
+  if (cupom.compraMinima && bruto < num(cupom.compraMinima)) {
+    throw new BadRequestException(
+      `Cupom exige compra mínima de R$ ${num(cupom.compraMinima).toFixed(2)}.`,
+    );
+  }
+
+  const desconto =
+    cupom.tipoDesconto === TipoDesconto.PERCENTUAL
+      ? (bruto * num(cupom.desconto)) / 100
+      : Math.min(num(cupom.desconto), bruto);
+
+  await tx.cupom.update({ where: { id: cupom.id }, data: { usos: { increment: 1 } } });
+  return { desconto, cupomId: cupom.id };
+}
+
+/** Gera a próxima referência no formato CHK-NNNNN, contínuo com o histórico. */
+export async function proximaRef(tx: Prisma.TransactionClient): Promise<string> {
+  const ultima = await tx.venda.findFirst({
+    where: { ref: { startsWith: 'CHK-' } },
+    orderBy: { ref: 'desc' },
+    select: { ref: true },
+  });
+  const n = ultima ? Number.parseInt(ultima.ref.replace('CHK-', ''), 10) + 1 : 10_000;
+  return `CHK-${n}`;
 }

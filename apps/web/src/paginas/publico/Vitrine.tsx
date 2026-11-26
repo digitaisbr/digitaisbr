@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Avatar, Button, Card, Col, Divider, Layout, Result, Row, Space, Tag, Typography } from 'antd';
 import { ShoppingCartOutlined } from '@ant-design/icons';
 import { useApi } from '@/api/hooks';
@@ -28,6 +28,8 @@ interface VitrinePublica {
     disponivelAte: string | null;
     /** código de origem; passa pelo redirecionador para atribuir a venda */
     codigoAfiliado: string | null;
+    /** compra no checkout da plataforma; falso = no site do parceiro */
+    checkoutProprio: boolean;
   }[];
 }
 
@@ -142,20 +144,26 @@ export function Vitrine() {
                             </div>
                           }
                           actions={[
-                            <Button
-                              key="c"
-                              type="link"
-                              icon={<ShoppingCartOutlined />}
-                              /* passa pelo redirecionador: ele registra o clique e leva o
-                                 código de origem ao checkout, atribuindo a venda ao associado */
-                              href={destinoDaCompra(p)}
-                              target="_blank"
-                              rel="noopener"
-                              disabled={!p.codigoAfiliado && !p.checkoutUrl}
-                              style={{ color: cor }}
-                            >
-                              Comprar
-                            </Button>,
+                            p.checkoutProprio ? (
+                              <Link key="c" to={`/loja/${l.slug}/comprar/${p.id}`} style={{ color: cor }}>
+                                <ShoppingCartOutlined /> Comprar
+                              </Link>
+                            ) : (
+                              <Button
+                                key="c"
+                                type="link"
+                                icon={<ShoppingCartOutlined />}
+                                /* passa pelo redirecionador: ele registra o clique e leva o
+                                   código de origem ao checkout, atribuindo a venda ao associado */
+                                href={destinoDaCompra(p)}
+                                target="_blank"
+                                rel="noopener"
+                                disabled={!p.codigoAfiliado && !p.checkoutUrl}
+                                style={{ color: cor }}
+                              >
+                                Comprar
+                              </Button>
+                            ),
                           ]}
                         >
                           <Space wrap size={4} style={{ marginBottom: 6 }}>

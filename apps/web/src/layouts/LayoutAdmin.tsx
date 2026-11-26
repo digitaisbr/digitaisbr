@@ -35,6 +35,7 @@ const ITENS: ItemType<MenuItemType>[] = [
     children: [
       { key: '/catalogo', label: <Link to="/catalogo">Catálogo</Link> },
       { key: '/lojas', label: <Link to="/lojas">Lojas</Link> },
+      { key: '/pedidos', label: <Link to="/pedidos">Pedidos</Link> },
       { key: '/vendas', label: <Link to="/vendas">Vendas</Link> },
       { key: '/comissoes', label: <Link to="/comissoes">Comissões</Link> },
       { key: '/integracoes', label: <Link to="/integracoes">Integrações</Link> },

@@ -7,7 +7,7 @@ import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { AuditoriaService, type Autor } from '../../common/auditoria/auditoria.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NichosService } from '../nichos/nichos.service';
-import { buscaTextual, num, ordenar } from '../../common/utils/query.util';
+import { buscaTextual, num, ordenar, VENDA_APROVADA } from '../../common/utils/query.util';
 import {
   AlterarPlanoDto,
   AtualizarAssociadoDto,
@@ -94,7 +94,7 @@ export class AssociadosService {
 
     const [vendas, comissoes] = await Promise.all([
       this.prisma.venda.aggregate({
-        where: { associadoId: id, status: StatusVenda.PAGA },
+        where: { associadoId: id, status: VENDA_APROVADA },
         _sum: { total: true },
         _count: true,
       }),

@@ -10,7 +10,7 @@ import {
 } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { intervaloDatas, num } from '../../common/utils/query.util';
+import { intervaloDatas, num, VENDA_APROVADA } from '../../common/utils/query.util';
 import { ComissoesService } from '../comissoes/comissoes.service';
 import {
   AtualizarSaqueDto,
@@ -59,7 +59,7 @@ export class FinanceiroService {
           _sum: { valor: true },
         }),
         this.prisma.venda.aggregate({
-          where: { status: StatusVenda.PAGA },
+          where: { status: VENDA_APROVADA },
           _sum: { total: true },
         }),
       ]);

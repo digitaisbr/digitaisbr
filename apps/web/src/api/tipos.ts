@@ -4,7 +4,10 @@ export type Role = 'ADMIN' | 'ASSOCIADO';
 export type NivelPlano = 'BASICO' | 'INTERMEDIARIO' | 'AVANCADO';
 export type StatusAssociado = 'ATIVO' | 'INATIVO' | 'SUSPENSO';
 export type StatusProduto = 'ATIVO' | 'INATIVO' | 'ESGOTADO';
-export type StatusVenda = 'AGUARDANDO_PGTO' | 'PAGA' | 'CANCELADA' | 'REEMBOLSADA';
+export type StatusVenda = 'AGUARDANDO_PGTO' | 'PAGA' | 'ENVIADA' | 'ENTREGUE' | 'CANCELADA' | 'REEMBOLSADA';
+
+/** CHECKOUT: o comprador paga na plataforma. AFILIADO: paga no site do parceiro. */
+export type ModeloVenda = 'CHECKOUT' | 'AFILIADO';
 export type StatusComissao = 'AGUARDANDO_PGTO' | 'PROCESSANDO' | 'PAGA' | 'CANCELADA';
 export type StatusTicket = 'ABERTO' | 'EM_ANDAMENTO' | 'RESOLVIDO' | 'FECHADO';
 export type PrioridadeTicket = 'BAIXA' | 'MEDIA' | 'ALTA' | 'URGENTE';
@@ -151,6 +154,8 @@ export interface Categoria {
   slug: string;
   cor: string | null;
   ordem: number;
+  /** parte da associação nas vendas pelo checkout, em % */
+  taxaAssociacaoPct: number;
   totalProdutos?: number;
 }
 
@@ -177,6 +182,7 @@ export interface Venda {
   desconto: number;
   total: number;
   status: StatusVenda;
+  modelo: ModeloVenda;
   dataVenda: string;
   produto: { id: string; nome: string; sku: string; categoria: { nome: string } };
   associado: { id: string; nome: string; handle: string };
@@ -208,6 +214,11 @@ export interface Parceiro {
   cnpj: string | null;
   email: string | null;
   ativo: boolean;
+  modeloVenda: ModeloVenda;
+  /** dias depois da entrega até liberar o repasse (mínimo 7) */
+  carenciaDias: number;
+  /** API de pedidos do parceiro; sem ela, o checkout não vende os produtos dele */
+  pedidosUrl: string | null;
   totalBeneficios?: number;
 }
 

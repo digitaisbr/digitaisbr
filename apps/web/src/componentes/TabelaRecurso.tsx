@@ -25,6 +25,8 @@ interface Props<T> {
   /** filtros fixos, não editáveis pelo usuário */
   fixos?: FiltrosBase;
   placeholderBusca?: string;
+  /** busca já preenchida ao abrir — para links que levam a um registro */
+  buscaInicial?: string;
   acoes?: ReactNode;
   /** faixa de cartões ou conteúdo exibido acima da tabela */
   cabecalho?: ReactNode;
@@ -60,6 +62,7 @@ export function TabelaRecurso<T extends { id?: string }>({
   filtros = [],
   fixos,
   placeholderBusca = 'Buscar…',
+  buscaInicial,
   acoes,
   cabecalho,
   aoClicarLinha,
@@ -69,7 +72,7 @@ export function TabelaRecurso<T extends { id?: string }>({
 }: Props<T>) {
   const [pagina, setPagina] = useState(1);
   const [limite, setLimite] = useState(tamanhoPadrao);
-  const [busca, setBusca] = useState('');
+  const [busca, setBusca] = useState(buscaInicial ?? '');
   const [selecoes, setSelecoes] = useState<Record<string, string | undefined>>({});
   const [ordem, setOrdem] = useState<{ sort?: string; order?: 'asc' | 'desc' }>({});
 

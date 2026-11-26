@@ -26,6 +26,7 @@ import { PortalModule } from './modules/portal/portal.module';
 import { SaudeModule } from './modules/saude/saude.module';
 import { ServicosModule } from './modules/servicos/servicos.module';
 import { SuporteModule } from './modules/suporte/suporte.module';
+import { PedidosModule } from './modules/pedidos/pedidos.module';
 import { VendasModule } from './modules/vendas/vendas.module';
 
 @Module({
@@ -51,6 +52,7 @@ import { VendasModule } from './modules/vendas/vendas.module';
     CatalogoModule,
     LojasModule,
     VendasModule,
+    PedidosModule,
     IntegracoesModule,
     ComissoesModule,
     FinanceiroModule,

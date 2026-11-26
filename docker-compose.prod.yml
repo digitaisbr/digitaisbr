@@ -59,6 +59,9 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       ACCESS_CODE: ${ACCESS_CODE}
+      # vazio = checkout desligado até o meio de pagamento real ser integrado
+      PAGAMENTO_GATEWAY: ${PAGAMENTO_GATEWAY:-}
+      SITE_URL: ${SITE_URL:-}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-300}
     depends_on:
       db:

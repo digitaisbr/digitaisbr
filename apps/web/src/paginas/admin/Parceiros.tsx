@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Button, DatePicker, Form, Input, Space, Switch, Tag, Tooltip, Typography,
+  Button, DatePicker, Form, Input, InputNumber, Radio, Space, Switch, Tag, Tooltip, Typography,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { ApiOutlined, PlusOutlined } from '@ant-design/icons';
@@ -48,6 +48,24 @@ export function Parceiros() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{p.segmento ?? '—'}</Typography.Text>
         </div>
       ),
+    },
+    {
+      title: 'Venda',
+      dataIndex: 'modeloVenda',
+      render: (v: Parceiro['modeloVenda'], p) =>
+        v === 'CHECKOUT' && !p.pedidosUrl ? (
+          <Tooltip title="Falta o endereço da API de pedidos: até lá, os produtos dele seguem vendidos pelo link, no site do parceiro">
+            <Tag color="orange">Checkout · falta a API</Tag>
+          </Tooltip>
+        ) : v === 'CHECKOUT' ? (
+          <Tooltip title={`O repasse é liberado ${p.carenciaDias} dias depois da entrega`}>
+            <Tag color="green">Checkout · {p.carenciaDias} dias</Tag>
+          </Tooltip>
+        ) : (
+          <Tooltip title="O comprador paga no site do parceiro, que avisa a venda e paga a comissão">
+            <Tag>Site do parceiro</Tag>
+          </Tooltip>
+        ),
     },
     { title: 'CNPJ', dataIndex: 'cnpj', render: (v) => v ?? '—' },
     { title: 'Email', dataIndex: 'email', render: (v) => v ?? '—' },
@@ -127,7 +145,7 @@ export function Parceiros() {
         recurso="parceiro"
         base="/parceiros"
         invalidar={CHAVES}
-        iniciais={{ ativo: true }}
+        iniciais={{ ativo: true, modeloVenda: 'CHECKOUT', carenciaDias: 7 }}
       >
         <Form.Item name="nome" label="Nome" rules={[{ required: true, min: 2, message: 'Informe o nome.' }]}>
           <Input placeholder="Canva Pro" autoFocus />
@@ -164,6 +182,49 @@ export function Parceiros() {
           rules={[{ type: 'url', message: 'Informe um endereço completo, começando com https://' }]}
         >
           <Input placeholder="https://empresa.com/logo.png" />
+        </Form.Item>
+
+        <Form.Item
+          name="modeloVenda"
+          label="Onde o comprador paga"
+          extra="Decisão de 12/11: o padrão é o checkout da plataforma, que recebe, divide e repassa."
+        >
+          <Radio.Group
+            options={[
+              { value: 'CHECKOUT', label: 'Na plataforma' },
+              { value: 'AFILIADO', label: 'No site do parceiro' },
+            ]}
+          />
+        </Form.Item>
+
+        <Form.Item noStyle shouldUpdate={(a, b) => a.modeloVenda !== b.modeloVenda}>
+          {(form) =>
+            form.getFieldValue('modeloVenda') === 'CHECKOUT' && (
+              <Form.Item
+                name="carenciaDias"
+                label="Carência do repasse (dias)"
+                extra="Contada da entrega. O mínimo é 7, o prazo de arrependimento do comprador."
+                rules={[{ type: 'number', min: 7, max: 90, message: 'Entre 7 e 90 dias.' }]}
+              >
+                <InputNumber min={7} max={90} style={{ width: 120 }} />
+              </Form.Item>
+            )
+          }
+        </Form.Item>
+
+        <Form.Item noStyle shouldUpdate={(a, b) => a.modeloVenda !== b.modeloVenda}>
+          {(form) =>
+            form.getFieldValue('modeloVenda') === 'CHECKOUT' && (
+              <Form.Item
+                name="pedidosUrl"
+                label="API de pedidos do parceiro"
+                extra="Onde a plataforma entrega o pedido pago e consulta envio e entrega. Estoque, envio e entrega são do parceiro. Precisa também do segredo de integração (botão da chave). Sem este endereço, os produtos dele seguem vendidos pelo link."
+                rules={[{ type: 'url', message: 'Informe um endereço completo, começando com https://' }]}
+              >
+                <Input placeholder="https://api.parceiro.com/digitaisbr/pedidos" />
+              </Form.Item>
+            )
+          }
         </Form.Item>
 
         <Form.Item

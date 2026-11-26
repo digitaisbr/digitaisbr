@@ -94,12 +94,23 @@ export function MeuFinanceiro() {
       <Cartoes
         carregando={saldo.isLoading}
         metricas={[
-          { titulo: 'Total ganho', valor: moeda(s?.totalGanho) },
           { titulo: 'Disponível para saque', valor: moeda(s?.disponivelParaSaque), cor: marca.mintLeaf },
+          // comissão de pedido pago, esperando a entrega e a carência do parceiro
+          { titulo: 'Em carência', valor: moeda(s?.comissoesPendentes), cor: '#d48806' },
           { titulo: 'Saques realizados', valor: moeda(s?.saquesRealizados) },
-          { titulo: 'Em processamento', valor: moeda(s?.emProcessamento), cor: '#d48806' },
+          { titulo: 'Saque em processamento', valor: moeda(s?.emProcessamento) },
         ]}
       />
+
+      {s && s.comissoesPendentes > 0 && s.disponivelParaSaque <= 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 18 }}
+          message={`${moeda(s.comissoesPendentes)} em carência.`}
+          description="A comissão de cada venda fica disponível alguns dias depois da entrega ao comprador, o prazo para ele desistir ou reclamar."
+        />
+      )}
 
       {s && s.disponivelParaSaque > 0 && (
         <Alert
@@ -107,7 +118,7 @@ export function MeuFinanceiro() {
           showIcon
           style={{ marginBottom: 18 }}
           message={`Você tem ${moeda(s.disponivelParaSaque)} disponível para saque.`}
-          description="O valor considera as comissões pagas, menos saques já concluídos e os que estão em andamento."
+          description="Comissões de pedidos entregues e com a carência vencida, menos saques já concluídos e os que estão em andamento."
           action={
             <Button size="small" type="primary" onClick={() => setAberto(true)}>
               Sacar

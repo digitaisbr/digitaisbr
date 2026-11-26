@@ -35,7 +35,8 @@ export function rotulo(v: string | null | undefined): string {
 export function corDeStatus(status: string): string {
   const mapa: Record<string, string> = {
     ATIVO: 'green', PAGA: 'green', PUBLICADO: 'green', CONCLUIDO: 'green',
-    RESOLVIDO: 'green', ENVIADA: 'green', ABERTA: 'blue',
+    RESOLVIDO: 'green', ENVIADA: 'green', ABERTA: 'blue', ENTREGUE: 'green',
+    RESOLVIDA: 'green', RECUSADA: 'default',
     INATIVO: 'default', RASCUNHO: 'default', FECHADO: 'default', CANCELADA: 'red',
     SUSPENSO: 'orange', ESGOTADO: 'orange', REEMBOLSADA: 'volcano', REJEITADO: 'red',
     AGUARDANDO_PGTO: 'gold', PROCESSANDO: 'processing', PENDENTE: 'gold',

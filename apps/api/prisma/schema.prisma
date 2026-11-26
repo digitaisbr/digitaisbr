@@ -4,7 +4,7 @@
 // =============================================================================
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
   // "native" cobre a máquina de desenvolvimento; o alvo Debian é o da imagem
   // de produção — sem ele, o binário do engine não existiria no contêiner
   binaryTargets = ["native", "debian-openssl-3.0.x"]
@@ -43,8 +43,37 @@ enum StatusProduto {
 enum StatusVenda {
   AGUARDANDO_PGTO
   PAGA
+  /// Só no checkout: o parceiro despachou e informou o rastreio.
+  ENVIADA
+  /// Só no checkout: a carência do parceiro começa a contar daqui.
+  ENTREGUE
   CANCELADA
   REEMBOLSADA
+}
+
+/// Onde o comprador paga.
+enum ModeloVenda {
+  /// Na plataforma, que recebe, divide e repassa — como os marketplaces.
+  CHECKOUT
+  /// No checkout do parceiro, que avisa a venda e paga a comissão (modelo antigo).
+  AFILIADO
+}
+
+enum MotivoReclamacao {
+  /// Desistência dentro dos 7 dias do Código de Defesa do Consumidor.
+  ARREPENDIMENTO
+  DEFEITO
+  NAO_RECEBIDO
+  OUTRO
+}
+
+enum StatusReclamacao {
+  ABERTA
+  /// O parceiro resolveu com o comprador (troca, envio, explicação).
+  RESOLVIDA
+  REEMBOLSADA
+  /// A associação analisou e não deu razão ao comprador.
+  RECUSADA
 }
 
 enum StatusComissao {
@@ -291,9 +320,9 @@ model Associado {
   criadoEm        DateTime        @default(now())
   atualizadoEm    DateTime        @updatedAt
 
-  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-  plano   Plano   @relation(fields: [planoId], references: [id])
-  nichoRef Nicho? @relation(fields: [nichoId], references: [id], onDelete: SetNull)
+  usuario  Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  plano    Plano   @relation(fields: [planoId], references: [id])
+  nichoRef Nicho?  @relation(fields: [nichoId], references: [id], onDelete: SetNull)
 
   loja            Loja?
   assinaturas     Assinatura[]
@@ -323,10 +352,10 @@ model Associado {
 /// Lista oficial de nichos, em dois níveis: categoria (sem pai) e
 /// subcategoria. Administrada pela associação na tela de Associados.
 model Nicho {
-  id     String  @id @default(uuid())
-  nome   String
-  ordem  Int     @default(0)
-  paiId  String?
+  id    String  @id @default(uuid())
+  nome  String
+  ordem Int     @default(0)
+  paiId String?
 
   pai           Nicho?      @relation("NichoSubcategorias", fields: [paiId], references: [id], onDelete: Restrict)
   subcategorias Nicho[]     @relation("NichoSubcategorias")
@@ -375,12 +404,15 @@ model Assinatura {
 // ============================================================ CATÁLOGO E LOJAS
 
 model CategoriaProduto {
-  id       String    @id @default(uuid())
-  nome     String    @unique
-  slug     String    @unique
-  cor      String?
-  ordem    Int       @default(0)
-  produtos Produto[]
+  id                String    @id @default(uuid())
+  nome              String    @unique
+  slug              String    @unique
+  cor               String?
+  ordem             Int       @default(0)
+  /// Parte da associação em cada venda pelo checkout, sobre o total pago.
+  /// Por categoria, como nos marketplaces: margens diferentes, taxas diferentes.
+  taxaAssociacaoPct Decimal   @default(10) @db.Decimal(5, 2)
+  produtos          Produto[]
 
   @@map("categorias_produto")
 }
@@ -474,16 +506,94 @@ model Venda {
   criadoEm      DateTime    @default(now())
   atualizadoEm  DateTime    @updatedAt
 
-  produto   Produto   @relation(fields: [produtoId], references: [id])
-  associado Associado @relation(fields: [associadoId], references: [id])
-  loja      Loja?     @relation(fields: [lojaId], references: [id])
-  cupom     Cupom?    @relation(fields: [cupomId], references: [id])
-  comissao  Comissao?
-  eventos   EventoWebhook[]
+  modelo               ModeloVenda @default(AFILIADO)
+  /// Parceiro no momento da venda: o produto pode trocar de parceiro depois,
+  /// e o repasse tem de ir para quem vendeu. Nulo = produto da associação.
+  parceiroId           String?
+  /// Chave do link que o comprador usa para acompanhar o pedido, sem login.
+  acesso               String?     @unique
+  clienteCpf           String?
+  clienteTelefone      String?
+  /// Endereço de entrega (cep, logradouro, numero, complemento, bairro, cidade, uf).
+  entrega              Json?
+  /// Identificador da cobrança no meio de pagamento.
+  pagamentoRef         String?     @unique
+  /// Pix copia e cola, enquanto a cobrança está aberta.
+  pagamentoPix         String?
+  /// Fim do prazo para pagar; depois disso o estoque reservado volta.
+  expiraEm             DateTime?
+  pagoEm               DateTime?
+  /// Divisão do total: comissão do associado (em Comissao) + associação + parceiro.
+  valorAssociacao      Decimal?    @db.Decimal(10, 2)
+  valorParceiro        Decimal?    @db.Decimal(10, 2)
+  /// Quando o parceiro recebeu o pedido pago. Nulo com pagamento = falta avisar.
+  parceiroAvisadoEm    DateTime?
+  /// Última consulta da situação no sistema do parceiro.
+  parceiroConsultadoEm DateTime?
+  /// Última falha ao falar com o parceiro; limpa no próximo sucesso.
+  parceiroErro         String?
+  rastreio             String?
+  enviadaEm            DateTime?
+  entregueEm           DateTime?
+  /// Entrega + carência do parceiro. Daí em diante as partes podem ser repassadas,
+  /// desde que não haja reclamação aberta.
+  liberaEm             DateTime?
+
+  produto     Produto         @relation(fields: [produtoId], references: [id])
+  associado   Associado       @relation(fields: [associadoId], references: [id])
+  loja        Loja?           @relation(fields: [lojaId], references: [id])
+  cupom       Cupom?          @relation(fields: [cupomId], references: [id])
+  parceiro    Parceiro?       @relation(fields: [parceiroId], references: [id], onDelete: SetNull)
+  comissao    Comissao?
+  eventos     EventoWebhook[]
+  reclamacoes Reclamacao[]
 
   @@index([status, dataVenda])
   @@index([associadoId, dataVenda])
+  @@index([modelo, status])
+  @@index([parceiroId, liberaEm])
   @@map("vendas")
+}
+
+/// Reclamação do comprador sobre um pedido do checkout.
+///
+/// O parceiro tem um prazo para resolver; vencido, a associação pode
+/// reembolsar e descontar do repasse dele (a regra da Fnac). Enquanto
+/// estiver aberta, nada da venda é liberado.
+model Reclamacao {
+  id          String           @id @default(uuid())
+  vendaId     String
+  motivo      MotivoReclamacao
+  descricao   String
+  status      StatusReclamacao @default(ABERTA)
+  /// Fim do prazo do parceiro, em dias úteis a partir da abertura.
+  prazoEm     DateTime
+  resolucao   String?
+  abertaEm    DateTime         @default(now())
+  resolvidaEm DateTime?
+
+  venda Venda @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+
+  @@index([status, prazoEm])
+  @@map("reclamacoes")
+}
+
+/// Pagamento feito pela associação a um parceiro, do que ele tem a receber
+/// das vendas pelo checkout. O saldo é sempre (vendas liberadas − repasses):
+/// um reembolso depois do repasse deixa o saldo negativo e é descontado do
+/// próximo, sem cobrança à parte.
+model RepasseParceiro {
+  id         String   @id @default(uuid())
+  parceiroId String
+  valor      Decimal  @db.Decimal(12, 2)
+  /// Comprovante, id da transferência, observação.
+  referencia String?
+  criadoEm   DateTime @default(now())
+
+  parceiro Parceiro @relation(fields: [parceiroId], references: [id], onDelete: Restrict)
+
+  @@index([parceiroId, criadoEm])
+  @@map("repasses_parceiro")
 }
 
 model Comissao {
@@ -494,6 +604,8 @@ model Comissao {
   valor        Decimal        @db.Decimal(10, 2)
   status       StatusComissao @default(AGUARDANDO_PGTO)
   pagoEm       DateTime?
+  /// Só no checkout: a partir daqui entra no saldo para saque (ver Venda.liberaEm).
+  liberaEm     DateTime?
   saqueId      String?
   criadoEm     DateTime       @default(now())
   atualizadoEm DateTime       @updatedAt
@@ -603,30 +715,42 @@ model MetricaDiaria {
 // ============================================================ PARCEIROS E BENEFÍCIOS
 
 model Parceiro {
-  id           String   @id @default(uuid())
-  nome         String   @unique
+  id            String      @id @default(uuid())
+  nome          String      @unique
   /// Segredo HMAC dos webhooks deste parceiro. Nulo = integração desligada.
   webhookSecret String?
-  segmento     String?
-  cnpj         String?  @unique
-  email        String?
-  telefone     String?
-  site         String?
-  logoUrl      String?
-  ativo        Boolean  @default(true)
+  segmento      String?
+  cnpj          String?     @unique
+  email         String?
+  telefone      String?
+  site          String?
+  logoUrl       String?
+  ativo         Boolean     @default(true)
   /// Até quando os produtos deste parceiro continuam nas vitrines que já os
   /// tinham, depois do desligamento. Passada a data, somem sozinhos — a
   /// consulta compara com o momento atual, sem tarefa agendada. Nulo = o
   /// parceiro está ativo, ou saiu sem prazo de transição.
-  encerraEm    DateTime?
-  criadoEm     DateTime @default(now())
-  atualizadoEm DateTime @updatedAt
+  encerraEm     DateTime?
+  /// Onde o comprador paga pelos produtos deste parceiro.
+  modeloVenda   ModeloVenda @default(CHECKOUT)
+  /// Dias depois da entrega até as partes serem liberadas. Nunca menos que
+  /// os 7 de arrependimento do Código de Defesa do Consumidor.
+  carenciaDias  Int         @default(7)
+  /// API de pedidos do parceiro, no contrato da plataforma: recebe o pedido
+  /// pago (POST) e informa a situação dele (GET {url}/{ref}). Estoque, envio
+  /// e entrega são do parceiro; a plataforma só acompanha. Assinada com o
+  /// mesmo segredo do webhook.
+  pedidosUrl    String?
+  criadoEm      DateTime    @default(now())
+  atualizadoEm  DateTime    @updatedAt
 
   beneficios Beneficio[]
-
-  @@map("parceiros")
   eventos    EventoWebhook[]
   produtos   Produto[]
+  vendas     Venda[]
+  repasses   RepasseParceiro[]
+
+  @@map("parceiros")
 }
 
 model Beneficio {

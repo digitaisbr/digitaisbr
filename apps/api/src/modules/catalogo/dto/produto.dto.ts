@@ -132,6 +132,14 @@ export class CriarCategoriaDto {
   @Type(() => Number)
   @IsInt()
   ordem?: number;
+
+  @ApiPropertyOptional({ example: 10, description: 'Parte da associação nas vendas pelo checkout, em %' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(50)
+  taxaAssociacaoPct?: number;
 }
 
 export class AtualizarCategoriaDto extends PartialType(CriarCategoriaDto) {}

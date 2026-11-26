@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { App, Button, Space, Tag, Typography } from 'antd';
 import { DownloadOutlined, UndoOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -142,24 +143,29 @@ export function Vendas() {
       title: 'Ações',
       key: 'acoes',
       fixed: 'right',
-      render: (_, v) => (
-        <Space>
-          {v.status === 'AGUARDANDO_PGTO' && (
-            <Button
-              size="small"
-              type="link"
-              onClick={() => confirmarPagamento(v)}
-            >
-              Marcar paga
-            </Button>
-          )}
-          {v.status === 'PAGA' && (
-            <Button size="small" type="link" danger icon={<UndoOutlined />} onClick={() => reembolsar(v)}>
-              Registrar reembolso
-            </Button>
-          )}
-        </Space>
-      ),
+      render: (_, v) =>
+        // o checkout mexe em dinheiro recebido pela associação: envio, entrega
+        // e reembolso passam pela tela de Pedidos, que estorna de verdade
+        v.modelo === 'CHECKOUT' ? (
+          <Link to={`/pedidos?search=${v.ref}`}>Ver em Pedidos</Link>
+        ) : (
+          <Space>
+            {v.status === 'AGUARDANDO_PGTO' && (
+              <Button
+                size="small"
+                type="link"
+                onClick={() => confirmarPagamento(v)}
+              >
+                Marcar paga
+              </Button>
+            )}
+            {v.status === 'PAGA' && (
+              <Button size="small" type="link" danger icon={<UndoOutlined />} onClick={() => reembolsar(v)}>
+                Registrar reembolso
+              </Button>
+            )}
+          </Space>
+        ),
     },
   ];
 
@@ -203,6 +209,8 @@ export function Vendas() {
             opcoes: [
               { valor: 'AGUARDANDO_PGTO', rotulo: 'Aguardando pgto' },
               { valor: 'PAGA', rotulo: 'Paga' },
+              { valor: 'ENVIADA', rotulo: 'Enviada' },
+              { valor: 'ENTREGUE', rotulo: 'Entregue' },
               { valor: 'CANCELADA', rotulo: 'Cancelada' },
               { valor: 'REEMBOLSADA', rotulo: 'Reembolsada' },
             ],

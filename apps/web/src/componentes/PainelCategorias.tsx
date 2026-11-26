@@ -49,7 +49,7 @@ export function PainelCategorias({ aberto, aoFechar }: Props) {
       >
         <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
           Aparecem no cadastro de produto e nos filtros do Catálogo e do Marketplace.
-          A ordem define como são listadas.
+          A ordem define como são listadas. A taxa é a parte da associação nas vendas pelo checkout.
         </Typography.Paragraph>
 
         <List
@@ -87,9 +87,14 @@ export function PainelCategorias({ aberto, aoFechar }: Props) {
                 }
                 title={c.nome}
                 description={
-                  <Tag bordered={false}>
-                    {c.totalProdutos} produto{c.totalProdutos === 1 ? '' : 's'}
-                  </Tag>
+                  <>
+                    <Tag bordered={false}>
+                      {c.totalProdutos} produto{c.totalProdutos === 1 ? '' : 's'}
+                    </Tag>
+                    <Tag bordered={false} color="purple">
+                      taxa {String(c.taxaAssociacaoPct).replace('.', ',')}%
+                    </Tag>
+                  </>
                 }
               />
             </List.Item>
@@ -104,7 +109,7 @@ export function PainelCategorias({ aberto, aoFechar }: Props) {
         recurso="categoria"
         base="/catalogo/categorias"
         invalidar={CHAVES}
-        iniciais={{ ordem: lista.length }}
+        iniciais={{ ordem: lista.length, taxaAssociacaoPct: 10 }}
         // o seletor devolve um objeto de cor; a API espera a string hexadecimal
         aoEnviar={(v) => ({
           ...v,
@@ -128,6 +133,14 @@ export function PainelCategorias({ aberto, aoFechar }: Props) {
 
         <Form.Item name="ordem" label="Ordem" extra="Menor aparece primeiro.">
           <InputNumber min={0} style={{ width: 120 }} />
+        </Form.Item>
+
+        <Form.Item
+          name="taxaAssociacaoPct"
+          label="Taxa da associação (%)"
+          extra="Parte da associação em cada venda pelo checkout, sobre o total pago. O parceiro recebe o que sobra depois dela e da comissão."
+        >
+          <InputNumber min={0} max={50} step={0.5} style={{ width: 120 }} addonAfter="%" />
         </Form.Item>
       </ModalRecurso>
     </>

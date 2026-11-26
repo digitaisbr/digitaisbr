@@ -3,7 +3,7 @@ import { NivelPlano, Prisma, StatusProduto, StatusVenda } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ORDEM_PLANO } from '../../common/guards/plano.guard';
-import { buscaTextual, num, ordenar } from '../../common/utils/query.util';
+import { buscaTextual, num, ordenar, VENDA_APROVADA } from '../../common/utils/query.util';
 import {
   AtualizarCategoriaDto,
   AtualizarProdutoDto,
@@ -33,7 +33,11 @@ export class CatalogoService {
       orderBy: { ordem: 'asc' },
       include: { _count: { select: { produtos: true } } },
     });
-    return cats.map(({ _count, ...c }) => ({ ...c, totalProdutos: _count.produtos }));
+    return cats.map(({ _count, ...c }) => ({
+      ...c,
+      taxaAssociacaoPct: num(c.taxaAssociacaoPct),
+      totalProdutos: _count.produtos,
+    }));
   }
 
   criarCategoria(dto: CriarCategoriaDto) {
@@ -146,7 +150,7 @@ export class CatalogoService {
     });
 
     const receita = await this.prisma.venda.aggregate({
-      where: { produtoId: produto.id, status: StatusVenda.PAGA },
+      where: { produtoId: produto.id, status: VENDA_APROVADA },
       _sum: { total: true, quantidade: true },
     });
 
@@ -257,7 +261,7 @@ export class CatalogoService {
   async maisVendidos(limite = 5) {
     const top = await this.prisma.venda.groupBy({
       by: ['produtoId'],
-      where: { status: StatusVenda.PAGA },
+      where: { status: VENDA_APROVADA },
       _sum: { total: true, quantidade: true },
       orderBy: { _sum: { total: 'desc' } },
       take: limite,
