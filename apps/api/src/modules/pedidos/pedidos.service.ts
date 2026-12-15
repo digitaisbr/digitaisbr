@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException,
+  BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException,
   OnModuleDestroy, OnModuleInit, ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -303,7 +303,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       clienteEmail: v.clienteEmail,
       entrega: v.entrega,
       pix: v.status === StatusVenda.AGUARDANDO_PGTO ? v.pagamentoPix : null,
-      pagamentoSimulado: Boolean(this.gateway?.simulado),
+      pagamentoSimulado: Boolean(this.gateway?.simulado || this.gateway?.pagarNoTeste),
       meioPagamento: this.gateway?.nome ?? null,
       criadoEm: v.criadoEm,
       expiraEm: v.expiraEm,
@@ -324,11 +324,24 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** Só com o meio de pagamento simulado: o botão de teste da tela do pedido. */
+  /**
+   * O botão de teste da tela do pedido: com o meio simulado, ou com o sandbox
+   * do Asaas, que recebe o pagamento de verdade. A confirmação não espera o
+   * aviso do Asaas (que pode nem chegar a uma máquina local); quando chega,
+   * encontra o pedido já pago e não faz nada.
+   */
   async simularPagamento(acesso: string) {
-    if (!this.gateway?.simulado) throw new ForbiddenException('Pagamento simulado desligado.');
-    const v = await this.prisma.venda.findUnique({ where: { acesso }, select: { pagamentoRef: true } });
+    if (!this.gateway?.simulado && !this.gateway?.pagarNoTeste) {
+      throw new ForbiddenException('Pagamento simulado desligado.');
+    }
+    const v = await this.prisma.venda.findUnique({
+      where: { acesso },
+      select: { pagamentoRef: true, parceiroId: true, divisaoNoPagamento: true, status: true },
+    });
     if (!v?.pagamentoRef) throw new NotFoundException('Pedido não encontrado.');
+    if (this.gateway.pagarNoTeste && v.status === StatusVenda.AGUARDANDO_PGTO) {
+      await this.gateway.pagarNoTeste({ ref: v.pagamentoRef, emissor: await this.emissorDe(v) });
+    }
     return this.confirmarPagamento(v.pagamentoRef);
   }
 
@@ -679,7 +692,16 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     }
     const aposLiberacao = !!v.liberaEm && v.liberaEm <= new Date();
 
-    await this.cobrador().estornar({ ref: v.pagamentoRef!, valor: num(v.total), emissor: await this.emissorDe(v) });
+    // recusado pelo meio, o pedido fica como estava e o admin vê o motivo
+    const { aguardandoAutorizacao } = await this.cobrador()
+      .estornar({ ref: v.pagamentoRef!, valor: num(v.total), emissor: await this.emissorDe(v) })
+      .catch((e: Error) => {
+        this.logger.error(`Estorno de ${v.ref} recusado: ${e.message}`);
+        throw new BadGatewayException(`O meio de pagamento não fez o estorno. ${e.message}`);
+      });
+    if (aguardandoAutorizacao) {
+      this.logger.warn(`Estorno de ${v.ref} aguarda autorização no painel do meio de pagamento.`);
+    }
     await this.prisma.$transaction(async (tx) => {
       await this.desfazer(tx, id, StatusVenda.REEMBOLSADA);
       await tx.reclamacao.updateMany({
@@ -697,9 +719,9 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       });
     });
     await this.auditoria.registrar('ALTERAR_STATUS', 'Pedido', id, autor, {
-      status: StatusVenda.REEMBOLSADA, motivo: dto.motivo, aposLiberacao,
+      status: StatusVenda.REEMBOLSADA, motivo: dto.motivo, aposLiberacao, aguardandoAutorizacao,
     });
-    return { ref: v.ref, status: StatusVenda.REEMBOLSADA, aposLiberacao };
+    return { ref: v.ref, status: StatusVenda.REEMBOLSADA, aposLiberacao, aguardandoAutorizacao };
   }
 
   async listarReclamacoes(f: FiltrarReclamacoesDto) {
@@ -837,8 +859,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     const vendas = await this.prisma.venda.findMany({
       where: { ...vendaLiberada(), divisaoNoPagamento: true, garantiaLiberadaEm: null, pagamentoRef: { not: null } },
       select: {
-        id: true, ref: true, pagamentoRef: true, associadoId: true,
-        associado: { select: { contaPagamento: true } },
+        id: true, ref: true, pagamentoRef: true, associadoId: true, parceiroId: true, divisaoNoPagamento: true,
         comissao: { select: { valor: true } },
       },
       take: 100,
@@ -847,10 +868,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     let liberadas = 0;
     for (const v of vendas) {
       try {
-        await this.gateway.liberarGarantia({
-          ref: v.pagamentoRef!,
-          recebedor: this.abrir(v.associado.contaPagamento),
-        });
+        await this.gateway.liberarGarantia({ ref: v.pagamentoRef!, emissor: await this.emissorDe(v) });
       } catch (e) {
         this.logger.error(`Comissão de ${v.ref} não foi liberada no meio: ${(e as Error).message}`);
         continue;

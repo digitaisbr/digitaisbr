@@ -170,10 +170,15 @@ export function Pedidos() {
         `Envio do pedido ${janela.pedido.ref} registrado.`,
       );
     } else if (janela.tipo === 'reembolso') {
-      await executar(
-        () => api.post(`/pedidos/${janela.pedido.id}/reembolso`, { motivo: v.motivo }),
-        `Pedido ${janela.pedido.ref} reembolsado ao comprador.`,
-      );
+      await executar(async () => {
+        const { data: r } = await api.post<{ aguardandoAutorizacao?: boolean }>(
+          `/pedidos/${janela.pedido.id}/reembolso`,
+          { motivo: v.motivo },
+        );
+        if (r.aguardandoAutorizacao) {
+          message.warning('O Asaas aceitou o estorno, mas só devolve o dinheiro depois da aprovação no painel dele.');
+        }
+      }, `Pedido ${janela.pedido.ref} reembolsado ao comprador.`);
     } else if (janela.tipo === 'reclamacao') {
       await executar(
         () => api.patch(`/pedidos/reclamacoes/${janela.reclamacao.id}`, v),

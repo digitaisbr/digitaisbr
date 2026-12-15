@@ -29,8 +29,9 @@ export interface ConfigAsaas {
  * O Asaas como meio de pagamento (decisão de 26/11, com o estudo do time em
  * docs/). A cobrança da loja sai da subconta do fornecedor, com a chave dela:
  * o valor da venda nunca passa pela conta da associação, que recebe só a taxa,
- * pelo split. A comissão vai pelo split para a subconta do associado, onde a
- * Conta Escrow a segura até a plataforma mandar liberar.
+ * pelo split. A comissão vai pelo split para a subconta do associado. A Conta
+ * Escrow da subconta do fornecedor segura a cobrança inteira, com as partes do
+ * split, até a plataforma mandar liberar.
  *
  * Por ora só Pix, com o código mostrado na nossa página do pedido. Cartão,
  * parcelado e assinatura vêm pelo checkout hospedado do Asaas, depois.
@@ -44,7 +45,16 @@ export class GatewayAsaas implements GatewayPagamento {
   private readonly logger = new Logger(GatewayAsaas.name);
   private carteiraAssociacao?: Promise<string>;
 
-  constructor(private readonly config: ConfigAsaas) {}
+  readonly pagarNoTeste?: (cobranca: { ref: string; emissor: Conta }) => Promise<void>;
+
+  constructor(private readonly config: ConfigAsaas) {
+    // o sandbox tem uma rota que dá a cobrança por paga; a de produção, não
+    if (/sandbox/.test(config.url)) {
+      this.pagarNoTeste = async (c) => {
+        await this.chamar(this.chaveDe(c.emissor), 'POST', `/sandbox/payment/${c.ref}/confirm`);
+      };
+    }
+  }
 
   custoMaximo(): number {
     return this.config.custoPix;
@@ -81,7 +91,13 @@ export class GatewayAsaas implements GatewayPagamento {
       externalReference: pedido.ref,
       ...(split.length ? { split } : {}),
     });
-    const pix = await this.chamar<{ payload: string }>(chave, 'GET', `/payments/${cobranca.id}/pixQrCode`);
+    // sem QR Code o pedido não nasce: a cobrança não pode ficar aberta no Asaas
+    const pix = await this.chamar<{ payload: string }>(chave, 'GET', `/payments/${cobranca.id}/pixQrCode`).catch(
+      async (e: unknown) => {
+        await this.chamar(chave, 'DELETE', `/payments/${cobranca.id}`).catch(() => undefined);
+        throw e;
+      },
+    );
     this.logger.log(`Cobrança ${cobranca.id} de R$ ${pedido.valor.toFixed(2)} para ${pedido.ref}`);
 
     return {
@@ -93,12 +109,46 @@ export class GatewayAsaas implements GatewayPagamento {
     };
   }
 
-  async estornar(cobranca: { ref: string; valor: number; emissor: Conta }): Promise<void> {
-    // sem splitRefunds, o Asaas desfaz cada parte do split na conta de quem a recebeu
-    await this.chamar(this.chaveDe(cobranca.emissor), 'POST', `/payments/${cobranca.ref}/refund`, {
+  /**
+   * Medido no sandbox (15/12):
+   * - sem splitRefunds o Asaas tira tudo do emissor e as partes do split ficam
+   *   com quem recebeu, então cada parte é devolvida explicitamente;
+   * - com a garantia ativa o estorno é recusado ("saldo insuficiente"): o
+   *   retido não conta como saldo. A garantia é solta e o estorno vem em
+   *   seguida, desde que o emissor tenha saldo livre para o valor inteiro,
+   *   que é o que o Asaas confere. Sem esse saldo, nada é solto.
+   */
+  async estornar(cobranca: { ref: string; valor: number; emissor: Conta }): Promise<{ aguardandoAutorizacao: boolean }> {
+    const chave = this.chaveDe(cobranca.emissor);
+    const pagamento = await this.chamar<{
+      split?: { id: string; totalValue: number; status: string }[] | null;
+      escrow?: { id: string; status: string } | null;
+    }>(chave, 'GET', `/payments/${cobranca.ref}`);
+
+    const { balance } = await this.chamar<{ balance: number }>(chave, 'GET', '/finance/balance');
+    const retido = pagamento.escrow?.status === 'ACTIVE';
+    // o que a garantia vai soltar para o próprio emissor entra na conta antes do estorno
+    const liquidoRetido = retido ? cobranca.valor - (pagamento.split ?? []).reduce((t, s) => t + s.totalValue, 0) - this.config.custoPix : 0;
+    if (balance + Math.max(liquidoRetido, 0) < cobranca.valor) {
+      throw new FalhaNoAsaas(
+        `A conta do vendedor tem R$ ${balance.toFixed(2)} livres e o estorno pede R$ ${cobranca.valor.toFixed(2)}. ` +
+          'O Asaas só estorna com o valor inteiro disponível nessa conta.',
+        400,
+      );
+    }
+    if (retido) await this.chamar(this.config.chave, 'POST', `/escrow/${pagamento.escrow!.id}/finish`);
+
+    const splitRefunds = (pagamento.split ?? [])
+      .filter((s) => s.status === 'DONE')
+      .map((s) => ({ id: s.id, value: s.totalValue }));
+    const estornado = await this.chamar<{ refunds?: { status: string }[] | null }>(chave, 'POST', `/payments/${cobranca.ref}/refund`, {
       value: cobranca.valor,
       description: 'Reembolso pela DIGITAIS BR',
+      ...(splitRefunds.length ? { splitRefunds } : {}),
     });
+    // sem IPs autorizados na conta principal, o Asaas segura o estorno até alguém aprovar no painel
+    const ultimo = estornado.refunds?.at(-1);
+    return { aguardandoAutorizacao: ultimo?.status === 'AWAITING_CRITICAL_ACTION_AUTHORIZATION' };
   }
 
   async cancelar(cobranca: { ref: string; emissor: Conta }): Promise<void> {
@@ -106,22 +156,23 @@ export class GatewayAsaas implements GatewayPagamento {
   }
 
   /**
-   * A garantia é consultada com a chave da subconta que recebeu, como manda
-   * a documentação. A mesma chave é usada para liberar — a confirmar no
-   * sandbox, que a documentação não diz qual chave a liberação aceita.
+   * A Conta Escrow fica na subconta que emite (o fornecedor): ela retém a
+   * cobrança inteira, com as partes do split. Na subconta que só recebe pelo
+   * split nada fica retido (medido no sandbox em 15/12). A garantia é lida
+   * com a chave do emissor e solta com a da conta principal, a única que o
+   * Asaas aceita para isso; soltar libera todas as partes de uma vez.
    */
-  async liberarGarantia(cobranca: { ref: string; recebedor: Conta }): Promise<void> {
-    const chave = this.chaveDe(cobranca.recebedor);
-    let garantia: { id?: string; finishDate?: string | null } | null;
+  async liberarGarantia(cobranca: { ref: string; emissor: Conta }): Promise<void> {
+    let garantia: { id?: string; status?: string } | null;
     try {
-      garantia = await this.chamar(chave, 'GET', `/payments/${cobranca.ref}/escrow`);
+      garantia = await this.chamar(this.chaveDe(cobranca.emissor), 'GET', `/payments/${cobranca.ref}/escrow`);
     } catch (e) {
       // sem garantia (Conta Escrow desligada ou prazo do Asaas já vencido): nada a soltar
       if (e instanceof FalhaNoAsaas && e.status === 404) return;
       throw e;
     }
-    if (!garantia?.id || garantia.finishDate) return;
-    await this.chamar(chave, 'POST', `/escrow/${garantia.id}/finish`);
+    if (!garantia?.id || garantia.status !== 'ACTIVE') return;
+    await this.chamar(this.config.chave, 'POST', `/escrow/${garantia.id}/finish`);
   }
 
   // ---------------------------------------------------------------- apoio

@@ -38,7 +38,7 @@ export class PedidosController {
   @Public()
   @Post('acompanhar/:acesso/simular-pagamento')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Só com o pagamento simulado: confirma o Pix do pedido' })
+  @ApiOperation({ summary: 'Só nos testes (meio simulado ou sandbox do Asaas): dá o Pix do pedido por pago' })
   simularPagamento(@Param('acesso') acesso: string) {
     return this.pedidos.simularPagamento(acesso);
   }

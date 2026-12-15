@@ -33,14 +33,24 @@ export interface GatewayPagamento {
     partes: Parte[];
   }): Promise<Cobranca>;
 
-  /** Devolve ao comprador o que ele pagou; as partes do split são desfeitas. */
-  estornar(cobranca: { ref: string; valor: number; emissor: Conta }): Promise<void>;
+  /**
+   * Devolve ao comprador o que ele pagou; cada parte do split volta de quem a
+   * recebeu. Aguardando autorização: o meio aceitou o pedido, mas só devolve
+   * depois de alguém aprovar no painel dele.
+   */
+  estornar(cobranca: { ref: string; valor: number; emissor: Conta }): Promise<{ aguardandoAutorizacao: boolean }>;
 
   /** Derruba a cobrança ainda não paga, para o Pix vencido não ser pago. */
   cancelar(cobranca: { ref: string; emissor: Conta }): Promise<void>;
 
-  /** Solta a parte retida na conta de quem recebeu (fim da carência). */
-  liberarGarantia(cobranca: { ref: string; recebedor: Conta }): Promise<void>;
+  /**
+   * Só em ambiente de testes do meio (sandbox): dá a cobrança por paga, para o
+   * botão "Simular pagamento" da página do pedido. Ausente em produção.
+   */
+  pagarNoTeste?(cobranca: { ref: string; emissor: Conta }): Promise<void>;
+
+  /** Solta a cobrança retida na conta de quem a emitiu, com todas as partes (fim da carência). */
+  liberarGarantia(cobranca: { ref: string; emissor: Conta }): Promise<void>;
 }
 
 /** A conta onde a operação acontece. Nulo = a conta da associação. */

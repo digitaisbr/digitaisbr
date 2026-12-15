@@ -32,8 +32,9 @@ export class GatewaySimulado implements GatewayPagamento {
     };
   }
 
-  async estornar(cobranca: { ref: string; valor: number }): Promise<void> {
+  async estornar(cobranca: { ref: string; valor: number }): Promise<{ aguardandoAutorizacao: boolean }> {
     this.logger.log(`Estorno de R$ ${cobranca.valor.toFixed(2)} da cobrança ${cobranca.ref}`);
+    return { aguardandoAutorizacao: false };
   }
 
   async cancelar(): Promise<void> {}
