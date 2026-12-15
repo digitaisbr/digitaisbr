@@ -51,7 +51,15 @@ export class GatewayAsaas implements GatewayPagamento {
     // o sandbox tem uma rota que dá a cobrança por paga; a de produção, não
     if (/sandbox/.test(config.url)) {
       this.pagarNoTeste = async (c) => {
-        await this.chamar(this.chaveDe(c.emissor), 'POST', `/sandbox/payment/${c.ref}/confirm`);
+        const chave = this.chaveDe(c.emissor);
+        try {
+          await this.chamar(chave, 'POST', `/sandbox/payment/${c.ref}/confirm`);
+        } catch (e) {
+          // o sandbox às vezes responde depois do nosso limite, ou recusa porque
+          // um clique anterior já pagou: o que vale é a situação da cobrança
+          const { status } = await this.chamar<{ status: string }>(chave, 'GET', `/payments/${c.ref}`);
+          if (status !== 'RECEIVED' && status !== 'CONFIRMED') throw e;
+        }
       };
     }
   }

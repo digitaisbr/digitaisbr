@@ -340,7 +340,10 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     });
     if (!v?.pagamentoRef) throw new NotFoundException('Pedido não encontrado.');
     if (this.gateway.pagarNoTeste && v.status === StatusVenda.AGUARDANDO_PGTO) {
-      await this.gateway.pagarNoTeste({ ref: v.pagamentoRef, emissor: await this.emissorDe(v) });
+      await this.gateway.pagarNoTeste({ ref: v.pagamentoRef, emissor: await this.emissorDe(v) }).catch((e: Error) => {
+        this.logger.warn(`Pagamento de teste não confirmado no meio: ${e.message}`);
+        throw new ServiceUnavailableException('O sandbox do Asaas não confirmou o pagamento. Tente de novo em instantes.');
+      });
     }
     return this.confirmarPagamento(v.pagamentoRef);
   }
