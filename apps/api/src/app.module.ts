@@ -7,6 +7,7 @@ import { PlanoGuard } from './common/guards/plano.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditoriaModule } from './common/auditoria/auditoria.module';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { AssistenteModule } from './modules/assistente/assistente.module';
 import { AssociadosModule } from './modules/associados/associados.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CatalogoModule } from './modules/catalogo/catalogo.module';
@@ -64,6 +65,7 @@ import { VendasModule } from './modules/vendas/vendas.module';
     // relacionamento
     ComunidadeModule,
     SuporteModule,
+    AssistenteModule,
     ServicosModule,
     NotificacoesModule,
 

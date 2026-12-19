@@ -92,6 +92,17 @@ api.interceptors.response.use(
   },
 );
 
+/**
+ * Renovação para quem não usa o axios (o stream do assistente vai por fetch).
+ * Divide a mesma renovação em curso, pelo mesmo motivo do interceptador.
+ */
+export function renovarSessao(): Promise<string> {
+  renovacaoEmCurso ??= renovar().finally(() => {
+    renovacaoEmCurso = null;
+  });
+  return renovacaoEmCurso;
+}
+
 /** Extrai a mensagem legível de um erro da API. */
 export function mensagemDeErro(erro: unknown, padrao = 'Não foi possível concluir a operação.'): string {
   if (axios.isAxiosError(erro)) {

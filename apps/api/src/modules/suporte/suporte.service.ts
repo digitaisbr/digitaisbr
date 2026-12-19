@@ -108,6 +108,43 @@ export class SuporteService {
     });
   }
 
+  /**
+   * Chamado aberto pelo assistente, quando a pessoa pede atendimento humano.
+   * O comprador não tem conta nem associado: o chamado fica sem dono e a
+   * primeira mensagem diz como responder a ele.
+   */
+  async abrirPeloAssistente(d: {
+    associadoId?: string | null;
+    autorId?: string | null;
+    assunto: string;
+    mensagem: string;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const ticket = await tx.ticket.create({
+        data: {
+          numero: await this.proximoNumero(tx),
+          associadoId: d.associadoId ?? null,
+          assunto: d.assunto.slice(0, 200),
+          categoria: 'Assistente',
+          status: StatusTicket.ABERTO,
+          mensagens: { create: { autorId: d.autorId ?? null, conteudo: d.mensagem } },
+        },
+      });
+      if (d.associadoId) {
+        await tx.notificacao.create({
+          data: {
+            associadoId: d.associadoId,
+            titulo: 'Chamado aberto',
+            mensagem: `Seu chamado ${ticket.numero} foi registrado. Em breve o atendimento responde.`,
+            tipo: TipoNotificacao.SUPORTE,
+            link: `/suporte/${ticket.id}`,
+          },
+        });
+      }
+      return ticket;
+    });
+  }
+
   /** Responde na thread; a resposta do atendimento move o ticket para "em andamento". */
   async responder(ticketId: string, usuarioId: string, ehAdmin: boolean, dto: ResponderTicketDto) {
     const ticket = await this.prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });

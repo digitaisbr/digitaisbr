@@ -1162,3 +1162,29 @@ model ConquistaAssociado {
   @@unique([conquistaId, associadoId])
   @@map("conquistas_associados")
 }
+
+// ============================================================ ASSISTENTE
+
+/// Conversa com o assistente (docs/chatbot/proposta-assistente.md). Guarda os
+/// turnos com os dados pessoais mascarados, as fontes citadas e a avaliação de
+/// cada resposta: é o material para medir e melhorar a base de conhecimento.
+model ConversaAssistente {
+  id            String   @id @default(uuid())
+  /// comprador, associado, admin ou tecnico.
+  publico       String
+  /// Quem conversou: o usuário logado, ou o pedido do comprador sem login.
+  usuarioId     String?
+  vendaId       String?
+  /// [{ papel: 'usuario' | 'assistente', texto, fontes?, consultas?, avaliacao? }]
+  mensagens     Json     @default("[]")
+  /// Chamado aberto a partir da conversa ("falar com uma pessoa").
+  ticketId      String?
+  tokensEntrada Int      @default(0)
+  tokensCache   Int      @default(0)
+  tokensSaida   Int      @default(0)
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+
+  @@index([publico, criadoEm])
+  @@map("conversas_assistente")
+}

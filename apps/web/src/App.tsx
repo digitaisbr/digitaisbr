@@ -30,6 +30,7 @@ import { Conteudos } from '@/paginas/admin/Conteudos';
 import { Comunidade } from '@/paginas/admin/Comunidade';
 import { Servicos } from '@/paginas/admin/Servicos';
 import { Suporte } from '@/paginas/admin/Suporte';
+import { AssistenteConversas } from '@/paginas/admin/AssistenteConversas';
 import { TicketDetalhe } from '@/paginas/admin/TicketDetalhe';
 import { Comunicacoes } from '@/paginas/admin/Comunicacoes';
 import { Relatorios } from '@/paginas/admin/Relatorios';
@@ -98,6 +99,7 @@ export function App() {
           <Route path="servicos" element={<Servicos />} />
           <Route path="suporte" element={<Suporte />} />
           <Route path="suporte/:id" element={<TicketDetalhe />} />
+          <Route path="assistente" element={<AssistenteConversas />} />
           <Route path="comunicacoes" element={<Comunicacoes />} />
           <Route path="relatorios" element={<Relatorios />} />
         </Route>

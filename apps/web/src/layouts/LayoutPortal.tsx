@@ -11,6 +11,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { useApi } from '@/api/hooks';
+import { Assistente } from '@/componentes/Assistente';
 import { Logo } from '@/componentes/Logo';
 import { useAuth } from '@/auth/AuthContext';
 
@@ -205,6 +206,7 @@ export function LayoutPortal() {
         <Content style={{ padding: 24, background: token.colorBgLayout }}>
           <Outlet />
         </Content>
+        {usuario?.associadoId && <Assistente publico="associado" />}
       </Layout>
     </Layout>
   );

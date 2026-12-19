@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, mensagemDeErro } from '@/api/cliente';
 import { useApi } from '@/api/hooks';
 import { corDeStatus, data, dataHora, moeda } from '@/api/formato';
+import { Assistente } from '@/componentes/Assistente';
 import { Estado } from '@/componentes/Estado';
 import { Logo } from '@/componentes/Logo';
 import type { StatusVenda } from '@/api/tipos';
@@ -298,6 +299,7 @@ export function Pedido() {
       <Layout.Footer style={{ textAlign: 'center', background: 'transparent' }}>
         <Logo altura={22} />
       </Layout.Footer>
+      {acesso && <Assistente publico="comprador" acesso={acesso} />}
     </Layout>
   );
 }

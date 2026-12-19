@@ -44,6 +44,9 @@ services:
   api:
     build:
       context: ./apps/api
+      # a base de conhecimento do assistente mora em docs/, fora do contexto da API
+      additional_contexts:
+        conhecimento: ./docs/chatbot
     restart: unless-stopped
     expose:
       - "3000"
@@ -67,6 +70,10 @@ services:
       ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:-}
       ASAAS_WALLET_ID: ${ASAAS_WALLET_ID:-}
       ASAAS_CUSTO_PIX: ${ASAAS_CUSTO_PIX:-1.99}
+      # vazio = assistente desligado
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ASSISTENTE_MODELO: ${ASSISTENTE_MODELO:-claude-opus-5-5}
+      ASSISTENTE_ESFORCO: ${ASSISTENTE_ESFORCO:-low}
       CHAVE_CIFRA: ${CHAVE_CIFRA:-}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-300}
     depends_on:

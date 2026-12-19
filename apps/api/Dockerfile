@@ -36,6 +36,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY prisma ./prisma
+# base de conhecimento do assistente (contexto extra "conhecimento", no compose)
+COPY --from=conhecimento base-de-conhecimento.md ./conhecimento/
 
 # as migrations rodam na subida: o contêiner pode ser recriado a qualquer
 # momento e o schema precisa estar em dia antes de aceitar tráfego

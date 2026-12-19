@@ -7,10 +7,11 @@ import type { ItemType, MenuItemType } from 'antd/es/menu/interface';
 import {
   AppstoreOutlined, BankOutlined, BellOutlined, BookOutlined, CustomerServiceOutlined,
   DashboardOutlined, DollarOutlined, FileTextOutlined, GiftOutlined, LineChartOutlined,
-  LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, NotificationOutlined, SafetyCertificateOutlined,
+  LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MessageOutlined, NotificationOutlined, SafetyCertificateOutlined,
   ShoppingCartOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { useApi } from '@/api/hooks';
+import { Assistente } from '@/componentes/Assistente';
 import { Logo } from '@/componentes/Logo';
 import { useAuth } from '@/auth/AuthContext';
 
@@ -47,6 +48,7 @@ const ITENS: ItemType<MenuItemType>[] = [
   { key: '/comunidade', icon: <AppstoreOutlined />, label: <Link to="/comunidade">Comunidade</Link> },
   { key: '/servicos', icon: <SafetyCertificateOutlined />, label: <Link to="/servicos">Serviços</Link> },
   { key: '/suporte', icon: <CustomerServiceOutlined />, label: <Link to="/suporte">Suporte</Link> },
+  { key: '/assistente', icon: <MessageOutlined />, label: <Link to="/assistente">Assistente</Link> },
   { key: '/comunicacoes', icon: <NotificationOutlined />, label: <Link to="/comunicacoes">Comunicações</Link> },
   { key: '/relatorios', icon: <LineChartOutlined />, label: <Link to="/relatorios">Relatórios</Link> },
 ];
@@ -174,6 +176,7 @@ export function LayoutAdmin() {
         <Content style={{ padding: 24, background: token.colorBgLayout }}>
           <Outlet />
         </Content>
+        <Assistente publico="admin" />
 
         <Layout.Footer style={{ textAlign: 'center', color: token.colorTextTertiary, fontSize: 12 }}>
           <BankOutlined /> DigitaisBR · Associação de Criadores Digitais
