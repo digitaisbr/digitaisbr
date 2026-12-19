@@ -32,7 +32,7 @@ type Evento =
   | { tipo: 'inicio'; conversaId: string }
   | { tipo: 'texto'; texto: string }
   | { tipo: 'fonte'; codigo: string; titulo: string }
-  | { tipo: 'consulta'; nome: string }
+  | { tipo: 'consulta'; nome: string; texto: string }
   | { tipo: 'ticket'; numero: string }
   | { tipo: 'fim'; conversaId: string; indice: number; fontes: string[] }
   | { tipo: 'erro'; mensagem: string };
@@ -159,7 +159,7 @@ function Chat({ publico, acesso }: { publico: Publico; acesso?: string }) {
               naUltima((m) => ({ ...m, fontes: [...(m.fontes ?? []), { codigo: e.codigo, titulo: e.titulo }] }));
               break;
             case 'consulta':
-              naUltima((m) => ({ ...m, consultando: CONSULTAS[e.nome] ?? 'Consultando…' }));
+              naUltima((m) => ({ ...m, texto: e.texto, consultando: CONSULTAS[e.nome] ?? 'Consultando…' }));
               break;
             case 'ticket':
               setConversa((c) => ({ ...c, ticket: e.numero }));

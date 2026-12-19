@@ -21,7 +21,7 @@ export type Evento =
   | { tipo: 'inicio'; conversaId: string }
   | { tipo: 'texto'; texto: string }
   | { tipo: 'fonte'; codigo: string; titulo: string }
-  | { tipo: 'consulta'; nome: string }
+  | { tipo: 'consulta'; nome: string; texto: string }
   | { tipo: 'ticket'; numero: string }
   | { tipo: 'fim'; conversaId: string; indice: number; fontes: string[] }
   | { tipo: 'erro'; mensagem: string };
@@ -142,11 +142,7 @@ export class AssistenteService implements OnModuleInit {
 
     try {
       for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
-        // texto de uma rodada anterior ("vou consultar…") não gruda no da seguinte
-        if (resposta && !resposta.endsWith('\n')) {
-          resposta += '\n\n';
-          emitir({ tipo: 'texto', texto: '\n\n' });
-        }
+        const inicioDaRodada = resposta.length;
         const stream = cliente.messages.stream(
           {
             model: this.modelo,
@@ -190,9 +186,12 @@ export class AssistenteService implements OnModuleInit {
         if (msg.stop_reason !== 'tool_use' || usos.length === 0) break;
 
         mensagens.push({ role: 'assistant', content: msg.content });
+        // o "vou consultar…" que vem antes da consulta sai da resposta: o
+        // widget já mostra o que está sendo consultado
+        resposta = resposta.slice(0, inicioDaRodada);
         const resultados: Anthropic.ToolResultBlockParam[] = [];
         for (const u of usos) {
-          emitir({ tipo: 'consulta', nome: u.name });
+          emitir({ tipo: 'consulta', nome: u.name, texto: resposta });
           consultas.push(u.name);
           resultados.push(await this.executar(u, escopo, abrirTicket));
         }
