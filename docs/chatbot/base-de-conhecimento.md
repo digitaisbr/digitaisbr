@@ -250,8 +250,8 @@ Cada entrada tem um código fixo (`KB-NNN`), que o assistente vai citar como fon
 ### KB-022 · O que a tela Pedidos permite fazer
 - **Para quem:** admin
 - **Solução:** a tela tem três abas.
-  - **Pedidos.** Nos pedidos de parceiro, a associação só acompanha: o botão **Atualizar** consulta a API do parceiro, e a tela mostra a situação ou o erro da integração. Os botões "Informar envio" e "Confirmar entrega" existem só para produtos da própria associação. Também se pode reembolsar.
-  - **Reclamações.** Quando o prazo de 5 dias úteis do parceiro vence, a reclamação fica em vermelho, e a associação pode reembolsar e descontar do parceiro.
+  - **Pedidos.** Nos pedidos de parceiro, a associação só acompanha: o botão **Atualizar** consulta a API do parceiro, e a tela mostra a situação ou o erro da integração. Os botões "Informar envio" e "Confirmar entrega" existem só para produtos da própria associação. Para reembolsar, use **Reembolsar** na linha do pedido (aparece nos pedidos pagos, enviados ou entregues), escreva o motivo e confirme: o valor volta ao comprador pelo meio de pagamento. Antes da liberação, a comissão e a parte do parceiro são canceladas; depois dela, a comissão sai do saldo do associado e a parte do parceiro é descontada do próximo repasse.
+  - **Reclamações.** Quando o prazo de 5 dias úteis do parceiro vence, a reclamação fica em vermelho, e a associação pode reembolsar e descontar do parceiro: ao decidir a reclamação, escolha o desfecho "Reembolsar o comprador".
   - **Repasses.** Mostra os saldos de cada parceiro. Para as vendas com split do Asaas, a aba ficou obsoleta, porque o repasse acontece pelo próprio Asaas (KB-028).
 - **Situação:** resolvido (15/11)
 
