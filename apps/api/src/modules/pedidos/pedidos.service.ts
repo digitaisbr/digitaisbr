@@ -424,6 +424,22 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     return { situacao: 'PAGA' };
   }
 
+  /**
+   * O outro botão de teste: faz o papel do parceiro avisando a entrega, para a
+   * demonstração seguir até a carência sem o sistema do fornecedor.
+   */
+  async simularEntrega(acesso: string) {
+    this.exigirTeste();
+    const v = await this.prisma.venda.findUnique({ where: { acesso }, include: { parceiro: true } });
+    if (!v) throw new NotFoundException('Pedido não encontrado.');
+    if (v.status !== StatusVenda.PAGA && v.status !== StatusVenda.ENVIADA) {
+      throw new ConflictException(`O pedido ${v.ref} está ${this.rotulo(v.status)}: não pode ser entregue.`);
+    }
+    const agora = new Date();
+    const liberaEm = await this.registrarEntrega(v, agora, { enviadaEm: v.enviadaEm ?? agora });
+    return { ref: v.ref, status: StatusVenda.ENTREGUE, liberaEm };
+  }
+
   private exigirTeste() {
     if (!this.gateway?.simulado && !this.gateway?.pagarNoTeste) {
       throw new ForbiddenException('Pagamento simulado desligado.');

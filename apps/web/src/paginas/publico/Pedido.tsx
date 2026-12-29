@@ -164,6 +164,18 @@ export function Pedido() {
                       Código de rastreio: <Typography.Text copyable strong>{p.rastreio}</Typography.Text>
                     </Typography.Paragraph>
                   )}
+                  {p.pagamentoSimulado && (p.status === 'PAGA' || p.status === 'ENVIADA') && (
+                    <Button
+                      icon={<ThunderboltOutlined />}
+                      loading={enviando}
+                      style={{ marginTop: 16 }}
+                      onClick={() =>
+                        void executar(() => api.post(`/pedidos/acompanhar/${acesso}/simular-entrega`), 'Entrega simulada.')
+                      }
+                    >
+                      Simular entrega (teste)
+                    </Button>
+                  )}
                 </Card>
               )}
 

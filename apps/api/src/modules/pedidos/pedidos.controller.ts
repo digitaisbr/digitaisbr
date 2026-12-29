@@ -35,6 +35,14 @@ export class PedidosController {
   }
 
   @Public()
+  @Post('acompanhar/:acesso/simular-entrega')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Só nos testes (meio simulado ou sandbox do Asaas): dá o pedido pago por entregue' })
+  simularEntrega(@Param('acesso') acesso: string) {
+    return this.pedidos.simularEntrega(acesso);
+  }
+
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('acompanhar/:acesso/reclamacoes')
   @ApiOperation({ summary: 'O comprador relata um problema ou desiste da compra' })
