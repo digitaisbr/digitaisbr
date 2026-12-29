@@ -66,6 +66,13 @@ async function renovar(): Promise<string> {
   return data.accessToken;
 }
 
+/** Sessão vencida: quem estava comprando volta ao login da loja, não ao da plataforma. */
+function loginDaPagina(): string {
+  const loja = /^\/loja\/([^/]+)/.exec(location.pathname)?.[1];
+  if (loja) return `/entrar?loja=${loja}`;
+  return /^\/(minhas-compras|compra|entrar|redefinir-senha)(\/|$)/.test(location.pathname) ? '/entrar' : '/login';
+}
+
 api.interceptors.response.use(
   (resposta) => resposta,
   async (erro: AxiosError) => {
@@ -86,7 +93,8 @@ api.interceptors.response.use(
       return api(original);
     } catch {
       sessao.limpar();
-      if (!location.pathname.startsWith('/login')) location.assign('/login');
+      const destino = loginDaPagina();
+      if (!location.pathname.startsWith(destino.split('?')[0])) location.assign(destino);
       return Promise.reject(erro);
     }
   },

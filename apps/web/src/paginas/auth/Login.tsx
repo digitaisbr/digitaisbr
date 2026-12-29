@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Button, Card, Divider, Form, Input, Space, Tag, Typography } from 'antd';
 import { LockOutlined, MailOutlined } from '@ant-design/icons';
 import { mensagemDeErro } from '@/api/cliente';
@@ -82,6 +82,9 @@ export function Login() {
           <Button type="primary" size="large" htmlType="submit" block loading={enviando}>
             Entrar
           </Button>
+          <div style={{ textAlign: 'center', marginTop: 14 }}>
+            <Link to="/esqueci-senha?area=plataforma">Esqueci minha senha</Link>
+          </div>
         </Form>
 
         {DEMO.length > 0 && (

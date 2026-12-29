@@ -6,6 +6,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PlanoGuard } from './common/guards/plano.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditoriaModule } from './common/auditoria/auditoria.module';
+import { EmailModule } from './common/email/email.module';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { AssistenteModule } from './modules/assistente/assistente.module';
 import { AssociadosModule } from './modules/associados/associados.module';
@@ -42,6 +43,7 @@ import { VendasModule } from './modules/vendas/vendas.module';
     ]),
     PrismaModule,
     AuditoriaModule,
+    EmailModule,
 
     // autenticação e cadastro
     AuthModule,

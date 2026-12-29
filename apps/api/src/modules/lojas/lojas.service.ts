@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { Prisma, StatusContaPagamento, StatusProduto, StatusVenda } from '@prisma/client';
+import { Prisma, StatusProduto, StatusVenda } from '@prisma/client';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { GATEWAY_PAGAMENTO, type GatewayPagamento } from '../pedidos/gateway/gateway-pagamento';
@@ -135,7 +135,7 @@ export class LojasService {
     const loja = await this.prisma.loja.findUniqueOrThrow({
       where: { slug },
       include: {
-        associado: { select: { nome: true, handle: true, bio: true, contaPagamento: { select: { status: true } } } },
+        associado: { select: { nome: true, handle: true, bio: true } },
         produtos: {
           where: {
             produto: {
@@ -157,10 +157,7 @@ export class LojasService {
               include: {
                 categoria: { select: { nome: true, cor: true } },
                 parceiro: {
-                  select: {
-                    ativo: true, encerraEm: true, modeloVenda: true, pedidosUrl: true, webhookSecret: true,
-                    contaPagamento: { select: { status: true } },
-                  },
+                  select: { ativo: true, encerraEm: true, modeloVenda: true, pedidosUrl: true, webhookSecret: true },
                 },
               },
             },
@@ -189,11 +186,6 @@ export class LojasService {
       select: { produtoId: true, codigo: true },
     });
     const codigoPorProduto = new Map(links.map((l) => [l.produtoId, l.codigo]));
-    const { contaPagamento, ...associado } = loja.associado;
-    const divisao = {
-      divideNoPagamento: Boolean(this.gateway?.divideNoPagamento),
-      associadoComConta: contaPagamento?.status === StatusContaPagamento.APROVADA,
-    };
 
     return {
       nome: loja.nome,
@@ -202,7 +194,7 @@ export class LojasService {
       corPrimaria: loja.corPrimaria,
       bannerUrl: loja.bannerUrl,
       logoUrl: loja.logoUrl,
-      associado,
+      associado: loja.associado,
       produtos: loja.produtos.map((lp) => ({
         id: lp.produto.id,
         nome: lp.produto.nome,
@@ -224,7 +216,7 @@ export class LojasService {
          * parceiro. Sem meio de pagamento configurado, o checkout está
          * desligado e a vitrine segue vendendo pelo link, como antes.
          */
-        checkoutProprio: this.gateway !== null && vendePeloCheckout(lp.produto.parceiro, divisao),
+        checkoutProprio: this.gateway !== null && vendePeloCheckout(lp.produto.parceiro),
         estoque: lp.produto.estoque,
       })),
     };

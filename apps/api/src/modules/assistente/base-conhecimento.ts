@@ -44,7 +44,7 @@ export function lerBase(markdown: string): Entrada[] {
     atual = null;
   };
 
-  for (const linha of markdown.split('\n')) {
+  for (const linha of markdown.split(/\r?\n/)) {
     const h2 = /^## (.+)$/.exec(linha);
     if (h2) {
       fechar();

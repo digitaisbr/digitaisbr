@@ -1,42 +1,18 @@
-import { Link, useParams } from 'react-router-dom';
-import { Avatar, Button, Card, Col, Divider, Layout, Result, Row, Space, Tag, Typography } from 'antd';
+import { useNavigate, useParams } from 'react-router-dom';
+import { App, Avatar, Button, Card, Col, Divider, Layout, Result, Row, Space, Tag, Typography } from 'antd';
 import { ShoppingCartOutlined } from '@ant-design/icons';
-import { useApi } from '@/api/hooks';
 import { data, moeda } from '@/api/formato';
 import { Estado } from '@/componentes/Estado';
 import { Logo } from '@/componentes/Logo';
+import { limiteDe, useCarrinho } from '@/loja/carrinho';
+import { TopoLoja } from '@/loja/TopoLoja';
+import { useVitrine, type ProdutoVitrine, type VitrinePublica } from '@/loja/vitrine';
 import { gradienteMarca, marca } from '@/marca';
-
-interface VitrinePublica {
-  nome: string;
-  slug: string;
-  descricao: string | null;
-  corPrimaria: string | null;
-  bannerUrl: string | null;
-  logoUrl: string | null;
-  associado: { nome: string; handle: string; bio: string | null };
-  produtos: {
-    id: string;
-    nome: string;
-    descricao: string | null;
-    preco: number;
-    imagemUrl: string | null;
-    checkoutUrl: string | null;
-    categoria: string;
-    destaque: boolean;
-    /** parceria encerrada: último dia em que o produto fica na vitrine */
-    disponivelAte: string | null;
-    /** código de origem; passa pelo redirecionador para atribuir a venda */
-    codigoAfiliado: string | null;
-    /** compra no checkout da plataforma; falso = no site do parceiro */
-    checkoutProprio: boolean;
-  }[];
-}
 
 const API = import.meta.env.VITE_API_URL ?? '/api';
 
 /**
- * Destino do botão Comprar.
+ * Destino do botão Comprar dos produtos vendidos no site do parceiro.
  *
  * Com código de origem, passa pelo redirecionador da API — é o que registra o
  * clique e anexa o `ref` ao checkout do fornecedor, permitindo atribuir a venda.
@@ -51,11 +27,31 @@ function destinoDaCompra(p: { codigoAfiliado: string | null; checkoutUrl: string
 /** Página pública da loja do associado — não exige autenticação. */
 export function Vitrine() {
   const { slug = '' } = useParams();
-  const consulta = useApi<VitrinePublica>(['vitrine', slug], `/lojas/publica/${slug}`, undefined, {
-    retry: false,
-  });
+  const navegar = useNavigate();
+  const { message } = App.useApp();
+  const { itens, adicionar } = useCarrinho(slug);
+  const consulta = useVitrine(slug);
+
+  function aoAdicionar(p: ProdutoVitrine) {
+    if (!adicionar(p.id, limiteDe(p))) {
+      message.warning('Você já tem no carrinho a quantidade máxima deste produto.');
+      return;
+    }
+    message.success({
+      key: 'carrinho',
+      content: (
+        <>
+          Produto adicionado.{' '}
+          <Button type="link" size="small" style={{ padding: 0 }} onClick={() => navegar(`/loja/${slug}/carrinho`)}>
+            Ver carrinho
+          </Button>
+        </>
+      ),
+    });
+  }
 
   const l = consulta.data;
+  const noCarrinho = (id: string) => itens.find((i) => i.produtoId === id)?.quantidade ?? 0;
   const cor = l?.corPrimaria ?? marca.digitalBlue;
 
   // agrupa por categoria, preservando a ordem de destaque vinda da API
@@ -83,6 +79,7 @@ export function Vitrine() {
       <Estado carregando={consulta.isLoading} esqueleto>
         {l && (
           <>
+            <TopoLoja slug={l.slug} nome={l.nome} />
             <div
               style={{
                 background: l.bannerUrl ? `url(${l.bannerUrl}) center/cover` : gradienteMarca,
@@ -145,9 +142,16 @@ export function Vitrine() {
                           }
                           actions={[
                             p.checkoutProprio ? (
-                              <Link key="c" to={`/loja/${l.slug}/comprar/${p.id}`} style={{ color: cor }}>
-                                <ShoppingCartOutlined /> Comprar
-                              </Link>
+                              <Button
+                                key="c"
+                                type="link"
+                                icon={<ShoppingCartOutlined />}
+                                onClick={() => aoAdicionar(p)}
+                                aria-label={`Adicionar ${p.nome} ao carrinho`}
+                                style={{ color: cor }}
+                              >
+                                Adicionar{noCarrinho(p.id) > 0 && ` (${noCarrinho(p.id)})`}
+                              </Button>
                             ) : (
                               <Button
                                 key="c"
@@ -161,7 +165,7 @@ export function Vitrine() {
                                 disabled={!p.codigoAfiliado && !p.checkoutUrl}
                                 style={{ color: cor }}
                               >
-                                Comprar
+                                Comprar no parceiro
                               </Button>
                             ),
                           ]}

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Result } from 'antd';
 import { Link } from 'react-router-dom';
 import { GateAcesso } from '@/auth/GateAcesso';
@@ -54,10 +54,24 @@ import { MeuPlano } from '@/paginas/portal/MeuPlano';
 import { MeuPerfil } from '@/paginas/portal/MeuPerfil';
 import { Notificacoes } from '@/paginas/portal/Notificacoes';
 
-import { Checkout } from '@/paginas/publico/Checkout';
+import { Cadastro } from '@/paginas/cliente/Cadastro';
+import { ConfirmarEmail } from '@/paginas/cliente/ConfirmarEmail';
+import { Entrar } from '@/paginas/cliente/Entrar';
+import { EsqueciSenha } from '@/paginas/cliente/EsqueciSenha';
+import { MinhasCompras } from '@/paginas/cliente/MinhasCompras';
+import { RedefinirSenha } from '@/paginas/cliente/RedefinirSenha';
+import { Carrinho } from '@/paginas/publico/Carrinho';
+import { Compra } from '@/paginas/publico/Compra';
+import { Finalizar } from '@/paginas/publico/Finalizar';
 import { Pedido } from '@/paginas/publico/Pedido';
 import { Vitrine } from '@/paginas/publico/Vitrine';
 import { PerfilPublico } from '@/paginas/publico/PerfilPublico';
+
+/** O endereço da compra direta, de antes do carrinho, leva à loja. */
+function CompraDiretaAntiga() {
+  const { slug = '' } = useParams();
+  return <Navigate to={`/loja/${slug}`} replace />;
+}
 
 export function App() {
   return (
@@ -65,7 +79,16 @@ export function App() {
       {/* --------------------------------------------------- público */}
       <Route path="/acesso" element={<Acesso />} />
       <Route path="/loja/:slug" element={<Vitrine />} />
-      <Route path="/loja/:slug/comprar/:produtoId" element={<Checkout />} />
+      <Route path="/loja/:slug/comprar/:produtoId" element={<CompraDiretaAntiga />} />
+      <Route path="/loja/:slug/carrinho" element={<Carrinho />} />
+      <Route path="/loja/:slug/finalizar" element={<Finalizar />} />
+      <Route path="/compra/:acesso" element={<Compra />} />
+      <Route path="/entrar" element={<Entrar />} />
+      <Route path="/cadastro" element={<Cadastro />} />
+      <Route path="/confirmar-email" element={<ConfirmarEmail />} />
+      <Route path="/esqueci-senha" element={<EsqueciSenha />} />
+      <Route path="/redefinir-senha" element={<RedefinirSenha />} />
+      <Route path="/minhas-compras" element={<MinhasCompras />} />
       <Route path="/pedido/:acesso" element={<Pedido />} />
       <Route path="/perfil/:handle" element={<PerfilPublico />} />
 

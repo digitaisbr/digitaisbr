@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -69,6 +70,11 @@ export class AuthService {
     }
     if (!usuario.ativo) {
       throw new UnauthorizedException('Esta conta está desativada.');
+    }
+    // só depois de conferir a senha, para não revelar quem tem cadastro. O 403
+    // é o que a tela usa para oferecer o reenvio do link
+    if (usuario.role === Role.CLIENTE && !usuario.emailConfirmadoEm) {
+      throw new ForbiddenException('Confirme seu e-mail para entrar. O link está na sua caixa de entrada.');
     }
 
     await this.prisma.usuario.update({
@@ -190,6 +196,8 @@ export class AuthService {
         nome: true,
         email: true,
         role: true,
+        cpfCnpj: true,
+        telefone: true,
         ultimoLogin: true,
         criadoEm: true,
         associado: {

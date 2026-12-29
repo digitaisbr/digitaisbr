@@ -65,6 +65,9 @@ services:
       # vazio = checkout desligado até o meio de pagamento real ser integrado
       PAGAMENTO_GATEWAY: ${PAGAMENTO_GATEWAY:-}
       SITE_URL: ${SITE_URL:-}
+      # vazio = cadastro de cliente e recuperação de senha desligados
+      SMTP_URL: ${SMTP_URL:-}
+      EMAIL_REMETENTE: ${EMAIL_REMETENTE:-}
       ASAAS_API_URL: ${ASAAS_API_URL:-}
       ASAAS_API_KEY: ${ASAAS_API_KEY:-}
       ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:-}

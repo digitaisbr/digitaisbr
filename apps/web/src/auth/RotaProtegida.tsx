@@ -23,6 +23,9 @@ export function RotaProtegida({ papel, exigeAssociado }: Props) {
     return <Navigate to="/login" replace state={{ de: local.pathname }} />;
   }
 
+  // quem só compra não tem área na plataforma
+  if (usuario?.role === 'CLIENTE') return <Navigate to="/minhas-compras" replace />;
+
   if (papel && usuario?.role !== papel) {
     return (
       <Result
