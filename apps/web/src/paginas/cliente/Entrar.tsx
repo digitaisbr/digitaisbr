@@ -1,11 +1,17 @@
 import { useState } from 'react';
 import { isAxiosError } from 'axios';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Alert, App, Button, Divider, Form, Input } from 'antd';
+import { Alert, App, Button, Divider, Form, Input, Tag, Typography } from 'antd';
 import { LockOutlined, MailOutlined } from '@ant-design/icons';
 import { api, mensagemDeErro } from '@/api/cliente';
 import { useAuth } from '@/auth/AuthContext';
 import { CartaoConta, REGRAS_EMAIL, useLojaDeOrigem } from './base';
+
+/** O atalho da conta de cliente do seed. Mesma regra dos atalhos de Login.tsx. */
+const DEMO =
+  import.meta.env.DEV || import.meta.env.VITE_DEMO === '1'
+    ? { email: 'cliente@email.com', senha: 'Cliente@2026' }
+    : null;
 
 /** Login de quem compra. Com carrinho em andamento, segue direto para finalizar. */
 export function Entrar() {
@@ -80,6 +86,12 @@ export function Entrar() {
           Entrar
         </Button>
       </Form>
+      {DEMO && (
+        <Button block style={{ marginTop: 12 }} onClick={() => form.setFieldsValue(DEMO)}>
+          <Tag color="green" style={{ margin: 0 }}>Cliente</Tag>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{DEMO.email}</Typography.Text>
+        </Button>
+      )}
       <Divider plain>Primeira compra?</Divider>
       <Button size="large" block onClick={() => navegar(com('/cadastro'))}>
         Novo cadastro

@@ -42,7 +42,8 @@ Na primeira vez, popule o banco: `cd apps/api && npm run seed`.
 
 Código de acesso `X9k#Lm$2vQ8!pTzR`, depois
 `administrador@digitaisbr.com` / `Admin@2026` (admin) ou
-`ana-silva@email.com` / `Assoc@2026` (associada).
+`ana-silva@email.com` / `Assoc@2026` (associada). Para comprar pela loja:
+`cliente@email.com` / `Cliente@2026` (cliente, com e-mail já confirmado).
 
 > **Chegou agora para manter o projeto?** [`docs/MANUTENCAO.md`](docs/MANUTENCAO.md) vai da instalação das ferramentas até publicar uma correção.
 >

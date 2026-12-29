@@ -336,6 +336,19 @@ async function main(): Promise<void> {
   }
   console.log(`   usuários admin         ${agentes.length + 1}`);
 
+  // cliente com e-mail já confirmado: o carrinho fecha sem servidor de e-mail
+  await prisma.usuario.create({
+    data: {
+      email: 'cliente@email.com',
+      senhaHash: await hashSenha(process.env.SEED_CLIENTE_PASSWORD ?? 'Cliente@2026', 10),
+      nome: 'Cliente Demonstração',
+      cpfCnpj: '529.982.247-25',
+      telefone: '(11) 99999-0000',
+      role: Role.CLIENTE,
+      emailConfirmadoEm: new Date(),
+    },
+  });
+
   // ---------------------------------------------------------------- nichos
   // a lista oficial vem antes dos associados, que são classificados por nome
   const nichoId = new Map<string, string>(); // nome em minúsculas -> id da subcategoria
