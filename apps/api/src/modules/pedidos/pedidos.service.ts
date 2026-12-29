@@ -4,22 +4,25 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  ModeloVenda, MotivoReclamacao, Prisma, StatusComissao, StatusContaPagamento, StatusProduto, StatusReclamacao,
-  StatusVenda, TipoNotificacao,
+  ModeloVenda, MotivoReclamacao, Prisma, StatusComissao, StatusProduto, StatusReclamacao, StatusVenda, TipoNotificacao,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { AuditoriaService, type Autor } from '../../common/auditoria/auditoria.service';
 import { PaginatedResult, paginate } from '../../common/dto/paginated-result';
+import type { UsuarioAutenticado } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { decifrar } from '../../common/utils/cifra';
 import { num, STATUS_APROVADOS } from '../../common/utils/query.util';
 import { aplicarCupom, proximaRef } from '../vendas/vendas.service';
+import { FinalizarCompraDto } from './dto/compra.dto';
 import {
-  CriarPedidoDto, FiltrarPedidosDto, FiltrarReclamacoesDto, InformarEnvioDto, ReclamarDto, ReembolsarDto,
+  FiltrarPedidosDto, FiltrarReclamacoesDto, InformarEnvioDto, ReclamarDto, ReembolsarDto,
   RegistrarRepasseDto, ResolverReclamacaoDto,
 } from './dto/pedido.dto';
 import { ClienteParceiro, FalhaNoParceiro, type SituacaoNoParceiro } from './cliente-parceiro';
-import { GATEWAY_PAGAMENTO, type Conta, type GatewayPagamento, type Parte } from './gateway/gateway-pagamento';
+import { GATEWAY_PAGAMENTO, type Conta, type GatewayPagamento } from './gateway/gateway-pagamento';
+import { MINUTOS_PARA_PAGAR } from './gateway/gateway-simulado';
+import { ratearDesconto } from './ratear';
 
 /** Arrependimento do Código de Defesa do Consumidor, contado da entrega. */
 const DIAS_ARREPENDIMENTO = 7;
@@ -56,22 +59,13 @@ export function vendaLiberada(agora = new Date()): Prisma.VendaWhereInput {
  * se ele aceitou o checkout e tem a API de pedidos ligada: é por ela que fica
  * sabendo do pedido pago — sem ela, ninguém despacharia.
  *
- * Com um meio que divide no pagamento (Asaas), a cobrança sai da conta do
- * fornecedor e a comissão cai na do associado: os dois precisam de conta
- * aprovada no meio. Sem isso, a vitrine segue vendendo pelo link.
+ * O carrinho é pago num Pix só, recebido pela associação (decisão de 29/12):
+ * nem fornecedor nem associado precisam de conta no meio de pagamento.
  */
 export function vendePeloCheckout(
-  parceiro: {
-    modeloVenda: ModeloVenda;
-    pedidosUrl: string | null;
-    webhookSecret: string | null;
-    contaPagamento?: { status: StatusContaPagamento } | null;
-  } | null,
-  divisao: { divideNoPagamento: boolean; associadoComConta: boolean } = { divideNoPagamento: false, associadoComConta: true },
+  parceiro: { modeloVenda: ModeloVenda; pedidosUrl: string | null; webhookSecret: string | null } | null,
 ): boolean {
-  if (divisao.divideNoPagamento && !divisao.associadoComConta) return false;
   if (!parceiro) return true;
-  if (divisao.divideNoPagamento && parceiro.contaPagamento?.status !== StatusContaPagamento.APROVADA) return false;
   return parceiro.modeloVenda === ModeloVenda.CHECKOUT && Boolean(parceiro.pedidosUrl && parceiro.webhookSecret);
 }
 
@@ -96,8 +90,8 @@ const dinheiro = (v: number) => Number(v.toFixed(2));
  * A plataforma cuida só do dinheiro. Estoque, envio e entrega são do
  * parceiro (correção de 15/11): ele recebe o pedido pago pela API de pedidos
  * dele e a plataforma acompanha a situação por ela. A entrega informada pelo
- * parceiro é o que começa a carência. Quem compra não tem conta: acompanha o
- * pedido por um link secreto.
+ * parceiro é o que começa a carência. Quem compra finaliza o carrinho com a
+ * própria conta e acompanha cada pedido por um link secreto.
  *
  * A associação só põe a mão em pedido de parceiro para reembolsar e para
  * decidir reclamação. Envio e entrega manuais existem para os produtos da
@@ -141,11 +135,14 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
   // ---------------------------------------------------------------- comprador
 
-  async criar(dto: CriarPedidoDto) {
+  /**
+   * Finaliza o carrinho: um pedido (Venda) por produto e um Pix só para todos,
+   * na conta da associação, que depois repassa a cada fornecedor.
+   */
+  async finalizarCompra(dto: FinalizarCompraDto, usuario: UsuarioAutenticado) {
     const gateway = this.cobrador();
     await this.expirarPendentes();
     const agora = new Date();
-    const quantidade = dto.quantidade ?? 1;
 
     const loja = await this.prisma.loja.findUnique({
       where: { slug: dto.loja },
@@ -153,26 +150,34 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     });
     if (!loja || !loja.ativa) throw new NotFoundException('Esta loja está indisponível.');
 
-    const item = await this.prisma.lojaProduto.findUnique({
-      where: { lojaId_produtoId: { lojaId: loja.id, produtoId: dto.produtoId } },
+    const naLoja = await this.prisma.lojaProduto.findMany({
+      where: { lojaId: loja.id, produtoId: { in: dto.itens.map((i) => i.produtoId) } },
       include: { produto: { include: { categoria: true, parceiro: true } } },
     });
-    const produto = item?.produto;
-    const parceiro = produto?.parceiro ?? null;
-    const disponivel =
-      produto?.status === StatusProduto.ATIVO &&
-      (!parceiro || parceiro.ativo || (parceiro.encerraEm !== null && parceiro.encerraEm > agora));
-    if (!produto || !disponivel) throw new NotFoundException('Este produto não está disponível nesta loja.');
-    if (!vendePeloCheckout(parceiro)) {
-      throw new ConflictException('Este produto é vendido no site do parceiro.');
-    }
-    const contas = gateway.divideNoPagamento ? await this.contasDaVenda(parceiro?.id ?? null, loja.associadoId) : null;
+    const itens = dto.itens.map(({ produtoId, quantidade }) => {
+      const produto = naLoja.find((lp) => lp.produtoId === produtoId)?.produto;
+      if (!produto) throw new NotFoundException('Um dos produtos não está mais nesta loja. Revise o carrinho.');
+      const parceiro = produto.parceiro;
+      const disponivel =
+        produto.status === StatusProduto.ATIVO &&
+        (!parceiro || parceiro.ativo || (parceiro.encerraEm !== null && parceiro.encerraEm > agora));
+      if (!disponivel) throw new ConflictException(`"${produto.nome}" não está mais disponível. Retire do carrinho.`);
+      if (!vendePeloCheckout(parceiro)) {
+        throw new ConflictException(`"${produto.nome}" é vendido no site do parceiro. Retire do carrinho.`);
+      }
+      return { produto, parceiro, quantidade, bruto: dinheiro(num(produto.preco) * quantidade) };
+    });
 
-    const venda = await this.prisma.$transaction(async (tx) => {
+    const compra = await this.prisma.$transaction(async (tx) => {
+      // uma compra por vez: a numeração dos pedidos é sequencial, e duas
+      // compras com os mesmos produtos em outra ordem travariam uma à outra
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20261229)`;
+
       // estoque de parceiro é do parceiro. O da associação é reservado já na
-      // criação: o pedido pode ser pago dentro do prazo do Pix e não pode
+      // criação: a compra pode ser paga dentro do prazo do Pix e não pode
       // descobrir depois que acabou
-      if (!parceiro && produto.estoque !== -1) {
+      for (const { produto, parceiro, quantidade } of itens) {
+        if (parceiro || produto.estoque === -1) continue;
         const r = await tx.produto.updateMany({
           where: { id: produto.id, estoque: { gte: quantidade } },
           data: { estoque: { decrement: quantidade } },
@@ -184,86 +189,150 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
-      const bruto = num(produto.preco) * quantidade;
-      const { desconto, cupomId } = await aplicarCupom(tx, loja.associadoId, dto.cupom, bruto);
-      const total = dinheiro(bruto - desconto);
-      const partes = this.dividir(total, {
-        comissaoPct: num(produto.comissaoPct) + num(loja.associado.plano.comissaoExtraPct),
-        taxaPct: num(produto.categoria.taxaAssociacaoPct),
-        temParceiro: Boolean(parceiro),
-      });
-      // o meio desconta a tarifa do que sobra para quem emite; se a comissão
-      // e a taxa não couberem, ele bloqueia o split e a venda fica travada
-      if (contas && partes.comissao + (parceiro ? partes.associacao : 0) > total - gateway.custoMaximo(total)) {
-        throw new ConflictException('Este produto está com comissão e taxa acima do que a venda comporta. Avise a associação.');
-      }
+      // o cupom vale para o carrinho inteiro e conta como um uso só
+      const bruto = dinheiro(itens.reduce((s, i) => s + i.bruto, 0));
+      const { desconto, cupomId } = await aplicarCupom(tx, loja.associadoId, dto.cupom?.trim() || undefined, bruto);
+      const descontos = ratearDesconto(itens.map((i) => i.bruto), desconto);
+      const total = dinheiro(bruto - descontos.reduce((s, d) => s + d, 0));
+      if (total <= 0) throw new BadRequestException('O valor da compra precisa ser maior que zero.');
 
-      return tx.venda.create({
+      const nova = await tx.compra.create({
         data: {
-          ref: await proximaRef(tx),
-          modelo: ModeloVenda.CHECKOUT,
           acesso: randomBytes(18).toString('base64url'),
-          produtoId: produto.id,
-          parceiroId: parceiro?.id ?? null,
-          associadoId: loja.associadoId,
+          usuarioId: usuario.id,
           lojaId: loja.id,
-          cupomId,
-          clienteNome: dto.clienteNome.trim(),
-          clienteEmail: dto.clienteEmail.toLowerCase(),
-          clienteCpf: dto.clienteCpf,
-          clienteTelefone: dto.clienteTelefone,
-          entrega: dto.entrega ? { ...dto.entrega } : undefined,
-          quantidade,
-          precoUnitario: produto.preco,
-          desconto,
           total,
-          valorAssociacao: partes.associacao,
-          valorParceiro: partes.parceiro,
-          divisaoNoPagamento: gateway.divideNoPagamento,
-          status: StatusVenda.AGUARDANDO_PGTO,
-          dataVenda: agora,
-          comissao: {
-            create: {
-              associadoId: loja.associadoId,
-              percentual: partes.comissaoPct,
-              valor: partes.comissao,
-              status: StatusComissao.AGUARDANDO_PGTO,
-            },
-          },
+          // já nasce com prazo: se o processo cair antes da cobrança, o estoque volta
+          expiraEm: new Date(agora.getTime() + MINUTOS_PARA_PAGAR * 60_000),
         },
       });
-    });
+
+      for (const [i, { produto, parceiro, quantidade, bruto: valor }] of itens.entries()) {
+        const totalItem = dinheiro(valor - descontos[i]);
+        const partes = this.dividir(totalItem, {
+          comissaoPct: num(produto.comissaoPct) + num(loja.associado.plano.comissaoExtraPct),
+          taxaPct: num(produto.categoria.taxaAssociacaoPct),
+          temParceiro: Boolean(parceiro),
+        });
+        await tx.venda.create({
+          data: {
+            ref: await proximaRef(tx),
+            modelo: ModeloVenda.CHECKOUT,
+            acesso: randomBytes(18).toString('base64url'),
+            compraId: nova.id,
+            produtoId: produto.id,
+            parceiroId: parceiro?.id ?? null,
+            associadoId: loja.associadoId,
+            lojaId: loja.id,
+            cupomId,
+            clienteNome: dto.clienteNome.trim(),
+            clienteEmail: usuario.email,
+            clienteCpf: dto.clienteCpf,
+            clienteTelefone: dto.clienteTelefone,
+            entrega: dto.entrega ? { ...dto.entrega } : undefined,
+            quantidade,
+            precoUnitario: produto.preco,
+            desconto: descontos[i],
+            total: totalItem,
+            valorAssociacao: partes.associacao,
+            valorParceiro: partes.parceiro,
+            status: StatusVenda.AGUARDANDO_PGTO,
+            dataVenda: agora,
+            comissao: {
+              create: {
+                associadoId: loja.associadoId,
+                percentual: partes.comissaoPct,
+                valor: partes.comissao,
+                status: StatusComissao.AGUARDANDO_PGTO,
+              },
+            },
+          },
+        });
+      }
+      return nova;
+    }, { timeout: 20_000, maxWait: 10_000 });
 
     try {
-      const comissao = await this.prisma.comissao.findUniqueOrThrow({ where: { vendaId: venda.id } });
-      const partes: Parte[] = contas
-        ? [
-            { walletId: contas.associado.walletId, valor: num(comissao.valor), descricao: `Comissão ${venda.ref}` },
-            // produto da associação: a cobrança já é dela, a taxa não vai no split
-            ...(parceiro ? [{ walletId: null, valor: num(venda.valorAssociacao), descricao: `Taxa ${venda.ref}` }] : []),
-          ]
-        : [];
       const cobranca = await gateway.cobrar({
-        ref: venda.ref,
-        valor: num(venda.total),
-        descricao: `${produto.nome} — loja ${loja.nome}`,
-        cliente: { nome: venda.clienteNome, email: venda.clienteEmail!, cpf: venda.clienteCpf! },
-        emissor: this.abrir(contas?.parceiro ?? null),
-        partes,
+        ref: compra.id,
+        valor: num(compra.total),
+        descricao: `Compra na loja ${loja.nome}: ${itens.map((i) => `${i.quantidade}x ${i.produto.nome}`).join(', ')}`,
+        cliente: { nome: dto.clienteNome.trim(), email: usuario.email, cpf: dto.clienteCpf },
+        emissor: null,
+        partes: [],
       });
-      await this.prisma.venda.update({
-        where: { id: venda.id },
+      await this.prisma.compra.update({
+        where: { id: compra.id },
         data: { pagamentoRef: cobranca.ref, pagamentoPix: cobranca.pixCopiaECola, expiraEm: cobranca.expiraEm },
       });
     } catch (e) {
       // sem cobrança não há como pagar: desfaz a reserva em vez de deixar o
       // estoque preso até o prazo vencer
-      this.logger.error(`Cobrança de ${venda.ref} falhou: ${(e as Error).message}`);
-      await this.prisma.$transaction((tx) => this.desfazer(tx, venda.id, StatusVenda.CANCELADA));
+      this.logger.error(`Cobrança da compra ${compra.id} falhou: ${(e as Error).message}`);
+      await this.cancelarCompra(compra.id);
       throw new ServiceUnavailableException('Não foi possível gerar o pagamento. Tente de novo em instantes.');
     }
 
-    return { ref: venda.ref, acesso: venda.acesso! };
+    return { acesso: compra.acesso };
+  }
+
+  /** A compra e o Pix, pelo link secreto. */
+  async verCompra(acesso: string) {
+    await this.expirarPendentes();
+    const c = await this.prisma.compra.findUnique({
+      where: { acesso },
+      include: {
+        loja: { select: { nome: true, slug: true } },
+        vendas: { orderBy: { ref: 'asc' }, include: { produto: { select: { nome: true, imagemUrl: true } } } },
+      },
+    });
+    if (!c) throw new NotFoundException('Compra não encontrada.');
+    const situacao = this.situacaoDaCompra(c);
+    return {
+      situacao,
+      loja: c.loja,
+      total: num(c.total),
+      criadoEm: c.criadoEm,
+      expiraEm: c.expiraEm,
+      pagoEm: c.pagoEm,
+      pix: situacao === 'AGUARDANDO_PGTO' ? c.pagamentoPix : null,
+      pagamentoSimulado: Boolean(this.gateway?.simulado || this.gateway?.pagarNoTeste),
+      meioPagamento: this.gateway?.nome ?? null,
+      pedidos: c.vendas.map((v) => ({
+        ref: v.ref,
+        acesso: v.acesso,
+        status: v.status,
+        produto: v.produto,
+        quantidade: v.quantidade,
+        precoUnitario: num(v.precoUnitario),
+        desconto: num(v.desconto),
+        total: num(v.total),
+      })),
+    };
+  }
+
+  async minhasCompras(usuarioId: string) {
+    await this.expirarPendentes();
+    const compras = await this.prisma.compra.findMany({
+      where: { usuarioId },
+      orderBy: { criadoEm: 'desc' },
+      take: 50,
+      include: {
+        loja: { select: { nome: true, slug: true } },
+        vendas: {
+          orderBy: { ref: 'asc' },
+          select: { ref: true, acesso: true, status: true, quantidade: true, produto: { select: { nome: true } } },
+        },
+      },
+    });
+    return compras.map((c) => ({
+      acesso: c.acesso,
+      situacao: this.situacaoDaCompra(c),
+      loja: c.loja,
+      total: num(c.total),
+      criadoEm: c.criadoEm,
+      pedidos: c.vendas,
+    }));
   }
 
   /** O que o comprador vê pelo link do pedido. Não expõe CPF nem partes da divisão. */
@@ -285,6 +354,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       include: {
         produto: { select: { nome: true, imagemUrl: true } },
         loja: { select: { nome: true, slug: true } },
+        compra: { select: { acesso: true, expiraEm: true } },
         reclamacoes: { orderBy: { abertaEm: 'desc' } },
       },
     });
@@ -303,10 +373,12 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       clienteEmail: v.clienteEmail,
       entrega: v.entrega,
       pix: v.status === StatusVenda.AGUARDANDO_PGTO ? v.pagamentoPix : null,
+      /** o Pix de um pedido do carrinho fica na página da compra */
+      compra: v.compra?.acesso ?? null,
       pagamentoSimulado: Boolean(this.gateway?.simulado || this.gateway?.pagarNoTeste),
       meioPagamento: this.gateway?.nome ?? null,
       criadoEm: v.criadoEm,
-      expiraEm: v.expiraEm,
+      expiraEm: v.expiraEm ?? v.compra?.expiraEm ?? null,
       pagoEm: v.pagoEm,
       enviadaEm: v.enviadaEm,
       rastreio: v.rastreio,
@@ -331,21 +403,38 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
    * encontra o pedido já pago e não faz nada.
    */
   async simularPagamento(acesso: string) {
-    if (!this.gateway?.simulado && !this.gateway?.pagarNoTeste) {
-      throw new ForbiddenException('Pagamento simulado desligado.');
-    }
+    this.exigirTeste();
     const v = await this.prisma.venda.findUnique({
       where: { acesso },
       select: { pagamentoRef: true, parceiroId: true, divisaoNoPagamento: true, status: true },
     });
     if (!v?.pagamentoRef) throw new NotFoundException('Pedido não encontrado.');
-    if (this.gateway.pagarNoTeste && v.status === StatusVenda.AGUARDANDO_PGTO) {
-      await this.gateway.pagarNoTeste({ ref: v.pagamentoRef, emissor: await this.emissorDe(v) }).catch((e: Error) => {
-        this.logger.warn(`Pagamento de teste não confirmado no meio: ${e.message}`);
-        throw new ServiceUnavailableException('O sandbox do Asaas não confirmou o pagamento. Tente de novo em instantes.');
-      });
-    }
+    if (v.status === StatusVenda.AGUARDANDO_PGTO) await this.pagarNoTeste(v.pagamentoRef, await this.emissorDe(v));
     return this.confirmarPagamento(v.pagamentoRef);
+  }
+
+  async simularPagamentoDaCompra(acesso: string) {
+    this.exigirTeste();
+    const c = await this.prisma.compra.findUnique({ where: { acesso } });
+    if (!c?.pagamentoRef) throw new NotFoundException('Compra não encontrada.');
+    const situacao = this.situacaoDaCompra(c);
+    if (situacao === 'CANCELADA') throw new ConflictException('O prazo para pagar esta compra acabou.');
+    if (situacao === 'AGUARDANDO_PGTO') await this.pagarNoTeste(c.pagamentoRef, null);
+    await this.confirmarPagamento(c.pagamentoRef);
+    return { situacao: 'PAGA' };
+  }
+
+  private exigirTeste() {
+    if (!this.gateway?.simulado && !this.gateway?.pagarNoTeste) {
+      throw new ForbiddenException('Pagamento simulado desligado.');
+    }
+  }
+
+  private async pagarNoTeste(ref: string, emissor: Conta) {
+    await this.gateway?.pagarNoTeste?.({ ref, emissor }).catch((e: Error) => {
+      this.logger.warn(`Pagamento de teste não confirmado no meio: ${e.message}`);
+      throw new ServiceUnavailableException('O sandbox do Asaas não confirmou o pagamento. Tente de novo em instantes.');
+    });
   }
 
   async reclamar(acesso: string, dto: ReclamarDto) {
@@ -373,6 +462,9 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
    * pagamento reenviam a confirmação.
    */
   async confirmarPagamento(pagamentoRef: string) {
+    const compra = await this.prisma.compra.findUnique({ where: { pagamentoRef }, select: { id: true } });
+    if (compra) return this.confirmarCompra(compra.id);
+
     const v = await this.prisma.venda.findUnique({ where: { pagamentoRef }, include: { produto: true } });
     if (!v) throw new NotFoundException('Cobrança desconhecida.');
     if (v.status !== StatusVenda.AGUARDANDO_PGTO) {
@@ -386,40 +478,71 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       return { ref: v.ref, status: v.status };
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const r = await tx.venda.updateMany({
-        where: { id: v.id, status: StatusVenda.AGUARDANDO_PGTO },
-        data: { status: StatusVenda.PAGA, pagoEm: new Date(), pagamentoPix: null },
-      });
-      if (r.count === 0) return; // outra confirmação chegou antes
-
-      const comissao = await tx.comissao.update({
-        where: { vendaId: v.id },
-        data: { status: StatusComissao.PROCESSANDO },
-      });
-      await tx.produto.update({ where: { id: v.produtoId }, data: { totalVendas: { increment: v.quantidade } } });
-      // a loja vende pelo link de origem do associado: alimenta a performance
-      await tx.linkAfiliado.updateMany({
-        where: { associadoId: v.associadoId, produtoId: v.produtoId },
-        data: {
-          conversoes: { increment: 1 },
-          receita: { increment: v.total },
-          comissao: { increment: comissao.valor },
-        },
-      });
-      await tx.notificacao.create({
-        data: {
-          associadoId: v.associadoId,
-          titulo: 'Nova venda na sua loja',
-          mensagem: `${v.clienteNome} comprou "${v.produto.nome}" — R$ ${num(v.total).toFixed(2)}. Sua comissão: R$ ${num(comissao.valor).toFixed(2)}.`,
-          tipo: TipoNotificacao.VENDA,
-          link: '/portal/vendas',
-        },
-      });
-    });
-
+    await this.prisma.$transaction((tx) => this.marcarPaga(tx, v));
     if (v.parceiroId) await this.avisarParceiro(v.id);
     return { ref: v.ref, status: StatusVenda.PAGA };
+  }
+
+  /** O Pix da compra paga todos os pedidos dela de uma vez. */
+  private async confirmarCompra(id: string): Promise<{ ref: string; status: StatusVenda; estornado?: boolean }> {
+    const c = await this.prisma.compra.findUniqueOrThrow({
+      where: { id },
+      include: { vendas: { include: { produto: true } } },
+    });
+    if (c.pagoEm) return { ref: c.id, status: StatusVenda.PAGA };
+    if (c.canceladaEm) {
+      // pago depois do prazo: o estoque já voltou — devolve o dinheiro
+      await this.cobrador().estornar({ ref: c.pagamentoRef!, valor: num(c.total), emissor: null });
+      this.logger.warn(`A compra ${c.id} foi paga depois de expirar; pagamento estornado.`);
+      return { ref: c.id, status: StatusVenda.CANCELADA, estornado: true };
+    }
+
+    const confirmou = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.compra.updateMany({
+        where: { id, pagoEm: null, canceladaEm: null },
+        data: { pagoEm: new Date(), pagamentoPix: null },
+      });
+      if (r.count === 0) return false;
+      for (const v of c.vendas) await this.marcarPaga(tx, v);
+      return true;
+    }, { timeout: 20_000 });
+    // outra confirmação, ou o vencimento, chegou no meio: trata pelo estado novo
+    if (!confirmou) return this.confirmarCompra(id);
+
+    for (const v of c.vendas) if (v.parceiroId) await this.avisarParceiro(v.id);
+    return { ref: c.id, status: StatusVenda.PAGA };
+  }
+
+  private async marcarPaga(tx: Prisma.TransactionClient, v: Prisma.VendaGetPayload<{ include: { produto: true } }>) {
+    const r = await tx.venda.updateMany({
+      where: { id: v.id, status: StatusVenda.AGUARDANDO_PGTO },
+      data: { status: StatusVenda.PAGA, pagoEm: new Date(), pagamentoPix: null },
+    });
+    if (r.count === 0) return; // outra confirmação chegou antes
+
+    const comissao = await tx.comissao.update({
+      where: { vendaId: v.id },
+      data: { status: StatusComissao.PROCESSANDO },
+    });
+    await tx.produto.update({ where: { id: v.produtoId }, data: { totalVendas: { increment: v.quantidade } } });
+    // a loja vende pelo link de origem do associado: alimenta a performance
+    await tx.linkAfiliado.updateMany({
+      where: { associadoId: v.associadoId, produtoId: v.produtoId },
+      data: {
+        conversoes: { increment: 1 },
+        receita: { increment: v.total },
+        comissao: { increment: comissao.valor },
+      },
+    });
+    await tx.notificacao.create({
+      data: {
+        associadoId: v.associadoId,
+        titulo: 'Nova venda na sua loja',
+        mensagem: `${v.clienteNome} comprou "${v.produto.nome}" — R$ ${num(v.total).toFixed(2)}. Sua comissão: R$ ${num(comissao.valor).toFixed(2)}.`,
+        tipo: TipoNotificacao.VENDA,
+        link: '/portal/vendas',
+      },
+    });
   }
 
   // ---------------------------------------------------------------- parceiro
@@ -697,7 +820,8 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
     // recusado pelo meio, o pedido fica como estava e o admin vê o motivo
     const { aguardandoAutorizacao } = await this.cobrador()
-      .estornar({ ref: v.pagamentoRef!, valor: num(v.total), emissor: await this.emissorDe(v) })
+      // pedido do carrinho: devolve só a parte dele no Pix da compra
+      .estornar({ ref: (v.pagamentoRef ?? v.compra?.pagamentoRef)!, valor: num(v.total), emissor: await this.emissorDe(v) })
       .catch((e: Error) => {
         this.logger.error(`Estorno de ${v.ref} recusado: ${e.message}`);
         throw new BadGatewayException(`O meio de pagamento não fez o estorno. ${e.message}`);
@@ -905,7 +1029,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     const id = typeof corpo.id === 'string' ? corpo.id : null;
     const evento = typeof corpo.event === 'string' ? corpo.event : null;
     if (!id || !evento) throw new BadRequestException('Aviso sem id ou event.');
-    const pagamento = (corpo.payment ?? null) as { id?: string } | null;
+    const pagamento = (corpo.payment ?? null) as { id?: string; status?: string } | null;
     const cobrancaRef = pagamento?.id ?? null;
 
     try {
@@ -919,7 +1043,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
     let erro: string | null = null;
     try {
-      await this.tratarEventoAsaas(evento, cobrancaRef);
+      await this.tratarEventoAsaas(evento, cobrancaRef, pagamento?.status);
     } catch (e) {
       erro = (e as Error).message;
       this.logger.error(`Aviso ${evento} (${id}) do Asaas falhou: ${erro}`);
@@ -931,8 +1055,25 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     return { recebido: true };
   }
 
-  private async tratarEventoAsaas(evento: string, cobrancaRef: string | null) {
+  private async tratarEventoAsaas(evento: string, cobrancaRef: string | null, situacao?: string) {
     if (!cobrancaRef) return;
+    const compra = await this.prisma.compra.findUnique({
+      where: { pagamentoRef: cobrancaRef },
+      select: { id: true, vendas: { select: { id: true, ref: true, status: true } } },
+    });
+    if (compra) {
+      if (evento === 'PAYMENT_RECEIVED' || evento === 'PAYMENT_CONFIRMED') {
+        await this.confirmarPagamento(cobrancaRef);
+      } else if (evento === 'PAYMENT_REFUNDED' && (!situacao || situacao === 'REFUNDED')) {
+        // só a devolução inteira desfaz tudo; a de um pedido só já foi tratada em reembolsar()
+        for (const v of compra.vendas) {
+          if (EM_ANDAMENTO.includes(v.status)) await this.desfazerEstornado(v.id, v.ref);
+        }
+      } else if (evento.startsWith('PAYMENT_CHARGEBACK')) {
+        this.logger.error(`Compra ${compra.id}: ${evento}. Verifique no painel do Asaas.`);
+      }
+      return;
+    }
     const v = await this.prisma.venda.findUnique({
       where: { pagamentoRef: cobrancaRef },
       select: { id: true, ref: true, status: true },
@@ -992,6 +1133,38 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
           .catch((e) => this.logger.warn(`Cobrança de ${v.ref} não foi cancelada no meio: ${(e as Error).message}`));
       }
     }
+
+    const compras = await this.prisma.compra.findMany({
+      where: { pagoEm: null, canceladaEm: null, expiraEm: { lt: new Date() } },
+      select: { id: true, pagamentoRef: true },
+      take: 100,
+    });
+    for (const c of compras) {
+      if (!(await this.cancelarCompra(c.id)) || !this.gateway || !c.pagamentoRef) continue;
+      await this.gateway
+        .cancelar({ ref: c.pagamentoRef, emissor: null })
+        .catch((e: Error) => this.logger.warn(`Cobrança da compra ${c.id} não foi cancelada no meio: ${e.message}`));
+    }
+  }
+
+  /** Cancela a compra não paga e devolve estoque e cupom. Falso se já foi paga ou cancelada. */
+  private cancelarCompra(id: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const r = await tx.compra.updateMany({
+        where: { id, pagoEm: null, canceladaEm: null },
+        data: { canceladaEm: new Date(), pagamentoPix: null },
+      });
+      if (r.count === 0) return false;
+      const vendas = await tx.venda.findMany({ where: { compraId: id }, select: { id: true, cupomId: true } });
+      for (const v of vendas) await this.desfazer(tx, v.id, StatusVenda.CANCELADA);
+      const cupomId = vendas[0]?.cupomId;
+      if (cupomId) await tx.cupom.update({ where: { id: cupomId }, data: { usos: { decrement: 1 } } });
+      return true;
+    }, { timeout: 20_000 });
+  }
+
+  private situacaoDaCompra(c: { pagoEm: Date | null; canceladaEm: Date | null }) {
+    return c.pagoEm ? 'PAGA' : c.canceladaEm ? 'CANCELADA' : 'AGUARDANDO_PGTO';
   }
 
   /**
@@ -1024,7 +1197,8 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
         },
       });
     }
-    if (v.status === StatusVenda.AGUARDANDO_PGTO && v.cupomId) {
+    // no carrinho o cupom é um uso só, devolvido em cancelarCompra
+    if (v.status === StatusVenda.AGUARDANDO_PGTO && v.cupomId && !v.compraId) {
       await tx.cupom.update({ where: { id: v.cupomId }, data: { usos: { decrement: 1 } } });
     }
     if (v.status !== StatusVenda.AGUARDANDO_PGTO) {
@@ -1083,29 +1257,14 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
   private async pedido(id: string) {
     const v = await this.prisma.venda.findUnique({
       where: { id },
-      include: { parceiro: { select: { carenciaDias: true } }, comissao: { select: { valor: true } } },
+      include: {
+        parceiro: { select: { carenciaDias: true } },
+        comissao: { select: { valor: true } },
+        compra: { select: { pagamentoRef: true } },
+      },
     });
     if (!v || v.modelo !== ModeloVenda.CHECKOUT) throw new NotFoundException('Pedido não encontrado.');
     return v;
-  }
-
-  /**
-   * As contas que a venda usa num meio que divide no pagamento: a do
-   * associado (recebe a comissão) e a do fornecedor (emite a cobrança).
-   */
-  private async contasDaVenda(parceiroId: string | null, associadoId: string) {
-    const contas = await this.prisma.contaPagamento.findMany({
-      where: { OR: [{ associadoId }, ...(parceiroId ? [{ parceiroId }] : [])] },
-    });
-    const associado = contas.find((c) => c.associadoId === associadoId);
-    const parceiro = parceiroId ? contas.find((c) => c.parceiroId === parceiroId) : undefined;
-    if (associado?.status !== StatusContaPagamento.APROVADA) {
-      throw new ConflictException('Esta loja ainda não está pronta para vender pelo checkout.');
-    }
-    if (parceiroId && parceiro?.status !== StatusContaPagamento.APROVADA) {
-      throw new ConflictException('Este produto ainda não pode ser vendido pelo checkout.');
-    }
-    return { associado, parceiro: parceiro ?? null };
   }
 
   /** A conta no meio de pagamento, com a chave decifrada só na hora do uso. */

@@ -7,7 +7,7 @@ import { QuemFez } from '../../common/decorators/autor.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import {
-  CriarPedidoDto, FiltrarPedidosDto, FiltrarReclamacoesDto, InformarEnvioDto, ReclamarDto, ReembolsarDto,
+  FiltrarPedidosDto, FiltrarReclamacoesDto, InformarEnvioDto, ReclamarDto, ReembolsarDto,
   RegistrarRepasseDto, ResolverReclamacaoDto,
 } from './dto/pedido.dto';
 import { PedidosService } from './pedidos.service';
@@ -18,15 +18,6 @@ export class PedidosController {
   constructor(private readonly pedidos: PedidosService) {}
 
   // ---------------------------------------------------------------- comprador, sem login
-
-  @Public()
-  // cada pedido reserva estoque por 30 minutos: sem limite, um robô esvazia a loja
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @Post()
-  @ApiOperation({ summary: 'Checkout: cria o pedido, reserva o estoque e abre a cobrança Pix' })
-  criar(@Body() dto: CriarPedidoDto) {
-    return this.pedidos.criar(dto);
-  }
 
   @Public()
   @Get('acompanhar/:acesso')

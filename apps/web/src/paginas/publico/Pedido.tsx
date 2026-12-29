@@ -28,6 +28,8 @@ interface PedidoPublico {
   clienteEmail: string | null;
   entrega: Record<string, string> | null;
   pix: string | null;
+  /** pedido do carrinho: o Pix fica na página da compra */
+  compra: string | null;
   pagamentoSimulado: boolean;
   meioPagamento: string | null;
   criadoEm: string;
@@ -59,7 +61,7 @@ const ROTULO_RECLAMACAO: Record<string, string> = {
 const ETAPAS: StatusVenda[] = ['AGUARDANDO_PGTO', 'PAGA', 'ENVIADA', 'ENTREGUE'];
 
 /**
- * O pedido visto pelo comprador, pelo link secreto que recebeu — sem conta.
+ * O pedido visto pelo comprador, pelo link secreto do pedido.
  *
  * Mostra o Pix enquanto não paga, o andamento depois e é por aqui que ele
  * desiste ou relata um problema. A reclamação vai para a associação, que
@@ -163,6 +165,15 @@ export function Pedido() {
                     </Typography.Paragraph>
                   )}
                 </Card>
+              )}
+
+              {p.status === 'AGUARDANDO_PGTO' && p.compra && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="Falta pagar o Pix desta compra."
+                  action={<Link to={`/compra/${p.compra}`}>Ir para o pagamento</Link>}
+                />
               )}
 
               {p.status === 'AGUARDANDO_PGTO' && p.pix && (

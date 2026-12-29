@@ -3,11 +3,16 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthService } from './auth.service';
+import { ContasClienteService } from './contas-cliente.service';
 import { AlterarSenhaDto } from './dto/alterar-senha.dto';
+import { CadastrarClienteDto, EmailDto, RedefinirSenhaDto, TokenDto } from './dto/cliente.dto';
 import { CodigoAcessoDto } from './dto/codigo-acesso.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
@@ -18,6 +23,7 @@ import { RegistrarDto } from './dto/registrar.dto';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly contas: ContasClienteService,
     private readonly config: ConfigService,
   ) {}
 
@@ -64,6 +70,52 @@ export class AuthController {
     return this.auth.registrar(dto);
   }
 
+  // ---------------------------------------------------------------- conta de quem compra
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('cliente/cadastro')
+  @ApiOperation({ summary: 'Cria a conta de cliente das lojas e envia o link de confirmação' })
+  cadastrarCliente(@Body() dto: CadastrarClienteDto) {
+    return this.contas.cadastrar(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('confirmar-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirma o e-mail pelo link recebido' })
+  confirmarEmail(@Body() dto: TokenDto) {
+    return this.contas.confirmarEmail(dto.token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('reenviar-confirmacao')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reenvia o link de confirmação' })
+  reenviarConfirmacao(@Body() dto: EmailDto) {
+    return this.contas.reenviarConfirmacao(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('esqueci-senha')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Envia o link para criar uma nova senha (qualquer conta)' })
+  esqueciSenha(@Body() dto: EmailDto) {
+    return this.contas.esqueciSenha(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('redefinir-senha')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Troca a senha pelo link recebido e encerra as sessões' })
+  redefinirSenha(@Body() dto: RedefinirSenhaDto) {
+    return this.contas.redefinirSenha(dto);
+  }
+
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
@@ -72,6 +124,7 @@ export class AuthController {
     return this.auth.renovar(dto.refreshToken);
   }
 
+  @Roles(Role.CLIENTE, Role.ASSOCIADO, Role.ADMIN)
   @ApiBearerAuth()
   @Post('logout')
   @HttpCode(HttpStatus.OK)
@@ -80,6 +133,7 @@ export class AuthController {
     return this.auth.logout(usuarioId);
   }
 
+  @Roles(Role.CLIENTE, Role.ASSOCIADO, Role.ADMIN)
   @ApiBearerAuth()
   @Get('perfil')
   @ApiOperation({ summary: 'Dados do usuário autenticado' })
@@ -87,6 +141,7 @@ export class AuthController {
     return this.auth.perfil(usuarioId);
   }
 
+  @Roles(Role.CLIENTE, Role.ASSOCIADO, Role.ADMIN)
   @ApiBearerAuth()
   @Post('alterar-senha')
   @HttpCode(HttpStatus.OK)

@@ -20,6 +20,13 @@ datasource db {
 enum Role {
   ADMIN
   ASSOCIADO
+  /// Quem compra nas lojas. Só acessa a própria conta e as próprias compras.
+  CLIENTE
+}
+
+enum TipoTokenEmail {
+  CONFIRMAR_EMAIL
+  REDEFINIR_SENHA
 }
 
 enum StatusAssociado {
@@ -206,16 +213,23 @@ enum TipoMaterial {
 // ============================================================ AUTENTICAÇÃO
 
 model Usuario {
-  id           String    @id @default(uuid())
-  email        String    @unique
-  senhaHash    String
-  nome         String
-  role         Role      @default(ASSOCIADO)
-  ativo        Boolean   @default(true)
-  ultimoLogin  DateTime?
-  criadoEm     DateTime  @default(now())
-  atualizadoEm DateTime  @updatedAt
+  id                String    @id @default(uuid())
+  email             String    @unique
+  senhaHash         String
+  nome              String
+  role              Role      @default(ASSOCIADO)
+  ativo             Boolean   @default(true)
+  ultimoLogin       DateTime?
+  /// Exigido só do CLIENTE: administrador e associado são cadastrados pela associação.
+  emailConfirmadoEm DateTime?
+  /// Dados de compra do CLIENTE, para não pedir de novo a cada pedido.
+  cpfCnpj           String?
+  telefone          String?
+  criadoEm          DateTime  @default(now())
+  atualizadoEm      DateTime  @updatedAt
 
+  compras           Compra[]
+  tokensEmail       TokenEmail[]
   associado         Associado?
   refreshTokens     RefreshToken[]
   ticketsAtribuidos Ticket[]         @relation("TicketAtribuido")
@@ -238,6 +252,21 @@ model RefreshToken {
 
   @@index([usuarioId, revogado])
   @@map("refresh_tokens")
+}
+
+/// Link de uso limitado enviado por e-mail. Guarda só o hash, como o refresh token.
+model TokenEmail {
+  id        String         @id @default(uuid())
+  tokenHash String         @unique
+  tipo      TipoTokenEmail
+  usuarioId String
+  expiraEm  DateTime
+  criadoEm  DateTime       @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, tipo])
+  @@map("tokens_email")
 }
 
 model LogAuditoria {
@@ -467,6 +496,7 @@ model Loja {
   associado Associado     @relation(fields: [associadoId], references: [id], onDelete: Cascade)
   produtos  LojaProduto[]
   vendas    Venda[]
+  compras   Compra[]
 
   @@map("lojas")
 }
@@ -488,6 +518,32 @@ model LojaProduto {
 
 // ============================================================ VENDAS E COMISSÕES
 
+/// Uma finalização de carrinho: um Pix só, recebido pela associação, para um
+/// ou mais pedidos. Cada produto é uma Venda, com divisão, envio, reclamação
+/// e reembolso próprios.
+model Compra {
+  id           String    @id @default(uuid())
+  /// Chave do link da compra.
+  acesso       String    @unique
+  usuarioId    String?
+  lojaId       String?
+  total        Decimal   @db.Decimal(10, 2)
+  pagamentoRef String?   @unique
+  pagamentoPix String?
+  expiraEm     DateTime?
+  pagoEm       DateTime?
+  canceladaEm  DateTime?
+  criadoEm     DateTime  @default(now())
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  loja    Loja?    @relation(fields: [lojaId], references: [id], onDelete: SetNull)
+  vendas  Venda[]
+
+  @@index([usuarioId, criadoEm])
+  @@index([expiraEm])
+  @@map("compras")
+}
+
 model Venda {
   id            String      @id @default(uuid())
   ref           String      @unique // CHK-10000
@@ -507,6 +563,9 @@ model Venda {
   criadoEm      DateTime    @default(now())
   atualizadoEm  DateTime    @updatedAt
 
+  /// Carrinho de onde o pedido saiu; o pagamento é o da compra. Nulo nos
+  /// pedidos de antes do carrinho, que têm a própria cobrança.
+  compraId             String?
   modelo               ModeloVenda @default(AFILIADO)
   /// Parceiro no momento da venda: o produto pode trocar de parceiro depois,
   /// e o repasse tem de ir para quem vendeu. Nulo = produto da associação.
@@ -546,6 +605,7 @@ model Venda {
   /// Quando a comissão retida na conta do associado foi liberada, no fim da carência.
   garantiaLiberadaEm   DateTime?
 
+  compra      Compra?         @relation(fields: [compraId], references: [id])
   produto     Produto         @relation(fields: [produtoId], references: [id])
   associado   Associado       @relation(fields: [associadoId], references: [id])
   loja        Loja?           @relation(fields: [lojaId], references: [id])
@@ -559,6 +619,7 @@ model Venda {
   @@index([associadoId, dataVenda])
   @@index([modelo, status])
   @@index([parceiroId, liberaEm])
+  @@index([compraId])
   @@map("vendas")
 }
 

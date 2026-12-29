@@ -1,6 +1,6 @@
 /** Contratos da API DigitaisBR. Espelham os DTOs e enums do backend. */
 
-export type Role = 'ADMIN' | 'ASSOCIADO';
+export type Role = 'ADMIN' | 'ASSOCIADO' | 'CLIENTE';
 export type NivelPlano = 'BASICO' | 'INTERMEDIARIO' | 'AVANCADO';
 export type StatusAssociado = 'ATIVO' | 'INATIVO' | 'SUSPENSO';
 export type StatusProduto = 'ATIVO' | 'INATIVO' | 'ESGOTADO';

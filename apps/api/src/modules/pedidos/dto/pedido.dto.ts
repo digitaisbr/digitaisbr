@@ -2,11 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MotivoReclamacao, StatusReclamacao, StatusVenda } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  IsEmail, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
-  MinLength, ValidateNested,
+  IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength,
 } from 'class-validator';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
-import { EhCpfOuCnpj, formatarCpfCnpj } from '../../../common/validators/cpf.validator';
 
 export class EnderecoEntregaDto {
   @ApiProperty({ example: '70000-000' })
@@ -42,53 +40,6 @@ export class EnderecoEntregaDto {
   @Matches(/^[A-Za-z]{2}$/, { message: 'UF deve ter duas letras.' })
   @Transform(({ value }) => (typeof value === 'string' ? value.toUpperCase() : value))
   uf!: string;
-}
-
-export class CriarPedidoDto {
-  @ApiProperty({ description: 'Slug da loja onde a compra acontece', example: 'mariana-ribeiro' })
-  @IsString()
-  loja!: string;
-
-  @ApiProperty()
-  @IsUUID()
-  produtoId!: string;
-
-  @ApiPropertyOptional({ default: 1 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(20)
-  quantidade?: number;
-
-  @ApiPropertyOptional({ example: 'MARI10' })
-  @IsOptional()
-  @IsString()
-  cupom?: string;
-
-  @ApiProperty({ example: 'Tatiana Rocha' })
-  @IsString()
-  @MinLength(3)
-  clienteNome!: string;
-
-  @ApiProperty({ example: 'tatiana@cliente.com' })
-  @IsEmail()
-  clienteEmail!: string;
-
-  @ApiProperty({ example: '529.982.247-25', description: 'Exigido pelos meios de pagamento e pela nota fiscal' })
-  @Transform(({ value }) => formatarCpfCnpj(value))
-  @EhCpfOuCnpj()
-  clienteCpf!: string;
-
-  @ApiProperty({ example: '(61) 99999-0000' })
-  @Matches(/^\(\d{2}\) \d{4,5}-\d{4}$/, { message: 'Telefone deve estar no formato (00) 00000-0000.' })
-  clienteTelefone!: string;
-
-  @ApiPropertyOptional({ description: 'Ausente para produto digital' })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => EnderecoEntregaDto)
-  entrega?: EnderecoEntregaDto;
 }
 
 export class ReclamarDto {

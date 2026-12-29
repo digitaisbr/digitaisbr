@@ -231,16 +231,15 @@ Cada entrada tem um código fixo (`KB-NNN`), que o assistente vai citar como fon
   - Login por voz não é recomendado, porque a voz de creators é fácil de clonar.
 - **Situação:** proposto, não implementado (26/11)
 
-### KB-021 · Por que meu produto mostra "Comprar" e outro manda para o site do parceiro?
+### KB-021 · Por que um produto mostra "Adicionar" e outro manda para o site do parceiro?
 - **Para quem:** associado, admin
-- **Causa:** o checkout próprio só aparece quando três condições se cumprem:
+- **Causa:** o botão **Adicionar** (carrinho) só aparece quando duas condições se cumprem:
   1. existe um meio de pagamento configurado;
-  2. o associado e o fornecedor têm conta de pagamento aprovada;
-  3. o parceiro tem a API de pedidos cadastrada.
+  2. o produto é da associação, ou o parceiro tem a API de pedidos cadastrada.
 
   Em qualquer outro caso, o produto continua sendo vendido pelo link do parceiro, como antes.
 - **Solução:** explicar a regra. Em produção o checkout ainda está desligado (KB-055).
-- **Situação:** resolvido (15/11 e 26/11)
+- **Situação:** resolvido (15/11 e 29/12)
 - **Fonte:** `vendePeloCheckout` em `pedidos.service.ts`
 
 ---
@@ -502,7 +501,7 @@ Cada entrada tem um código fixo (`KB-NNN`), que o assistente vai citar como fon
 - **Solução:**
   - **Antes de começar:** `./iniciar.sh`, `node scripts/parceiro-teste.mjs` e `PAGAMENTO_GATEWAY=asaas` no `.env`.
   - **Passos:**
-    1. Comprar a **Hospedagem Cloud VPS** em `/loja/ana-silva`.
+    1. Adicionar a **Hospedagem Cloud VPS** ao carrinho em `/loja/ana-silva` e finalizar com uma conta de cliente.
     2. Clicar em "Simular pagamento".
     3. Rodar `entregar CHK-…` e clicar em **Atualizar**.
     4. Rodar `pular-carencia CHK-…` e clicar em **Atualizar em andamento**.
@@ -570,7 +569,7 @@ Cada entrada tem um código fixo (`KB-NNN`), que o assistente vai citar como fon
 
 ### KB-059 · O limite de 10 compras por minuto
 - **Para quem:** técnico
-- **Causa:** o `POST /pedidos` tem limite de 10 por minuto, como proteção contra robôs, e devolve 429.
+- **Causa:** o `POST /compras` tem limite de 10 por minuto, como proteção contra robôs, e devolve 429.
 - **Solução:** nos testes, esperar um minuto antes de repetir.
 - **Situação:** conhecido (26/11)
 

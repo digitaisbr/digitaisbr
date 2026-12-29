@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ComprasController } from './compras.controller';
 import { GatewayAsaas } from './gateway/gateway-asaas';
 import { GATEWAY_PAGAMENTO, type GatewayPagamento } from './gateway/gateway-pagamento';
 import { GatewaySimulado } from './gateway/gateway-simulado';
@@ -42,7 +43,7 @@ function escolherGateway(config: ConfigService): GatewayPagamento | null {
 }
 
 @Module({
-  controllers: [PedidosController, PagamentosController],
+  controllers: [ComprasController, PedidosController, PagamentosController],
   providers: [
     PedidosService,
     { provide: GATEWAY_PAGAMENTO, inject: [ConfigService], useFactory: escolherGateway },

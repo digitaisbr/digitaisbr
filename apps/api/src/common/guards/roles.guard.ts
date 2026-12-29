@@ -13,10 +13,11 @@ export class RolesGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!required?.length) return true;
-
     const { user } = context.switchToHttp().getRequest<{ user?: UsuarioAutenticado }>();
-    if (!user || !required.includes(user.role)) {
+    // rota sem papel é da plataforma (administração e associado). O cliente das
+    // lojas se cadastra sozinho: só entra onde @Roles o cita
+    if (!required?.length && user?.role !== Role.CLIENTE) return true;
+    if (!user || !required?.includes(user.role)) {
       throw new ForbiddenException('Acesso restrito: permissão insuficiente para esta operação.');
     }
     return true;
