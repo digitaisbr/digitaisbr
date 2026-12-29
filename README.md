@@ -44,6 +44,8 @@ Código de acesso `X9k#Lm$2vQ8!pTzR`, depois
 `administrador@digitaisbr.com` / `Admin@2026` (admin) ou
 `ana-silva@email.com` / `Assoc@2026` (associada).
 
+> **Chegou agora para manter o projeto?** [`docs/MANUTENCAO.md`](docs/MANUTENCAO.md) vai da instalação das ferramentas até publicar uma correção.
+>
 > **Quer publicar na internet?** [`DEPLOY.md`](DEPLOY.md) tem o passo a passo na DigitalOcean.
 >
 > **Retomando o projeto?** Comece por

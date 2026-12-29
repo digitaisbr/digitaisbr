@@ -1,5 +1,6 @@
 # Documentação
 
+- **`MANUTENCAO.md`**: o guia de quem chega para manter o projeto, dos acessos e ferramentas (Git, Node, Docker, Cursor, Claude Code) até publicar no ar.
 - **`DigitaisBR-Manual-de-Uso.pdf`** — **como usar a plataforma** (14 páginas). Guia do
   administrador, guia do associado, tarefas passo a passo e perguntas frequentes.
   *Este é o documento para quem vai operar o sistema.*
