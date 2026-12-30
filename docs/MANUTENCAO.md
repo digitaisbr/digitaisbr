@@ -212,6 +212,18 @@ npx tsc --noEmit -p .        # a interface compila
 
 Depois, abra a tela que você mudou no navegador e faça o caminho que a pessoa faria.
 
+### 3.1 Revisar com o Claude Code
+
+No Claude Code, dentro da pasta do projeto, rode:
+
+```
+/code-review
+```
+
+Ele procura erros na mudança: um caso esquecido, uma regra quebrada, uma permissão faltando. Corrija o que ele apontar antes de pedir revisão a uma pessoa. Se a mudança mexe em login, permissão, pagamento ou dados pessoais, rode também `/security-review`.
+
+O Claude Code segue as regras do projeto, que estão no `CLAUDE.md` da raiz e valem para quem usar o Claude neste repositório. Se uma regra mudar, atualize esse arquivo no mesmo pull request.
+
 ### 4. Enviar e pedir revisão
 
 ```bash
